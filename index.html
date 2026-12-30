@@ -304,7 +304,7 @@ function recapLines(c) {
   return [c.best && `Biggest pattern: ${c.best.who}'s ${c.best.name.toLowerCase().replace(" x", " X")} (+${c.best.pts})`, c.first && `First bingo: ${c.first.who}, ${c.first.name.toLowerCase()}`,
     c.miss && `Closest miss: ${c.miss.who} needed ${c.miss.t} (${c.miss.s}) for ${c.miss.name.toLowerCase().replace(" x", " X")}, +${c.miss.pts}`, c.rare && `Rarest square: ${c.rare.who}, ${c.rare.t} (${c.rare.s}), ${Math.round(c.rare.p * 100)}% chance`].filter(Boolean);
 }
-const winLine = (c) => `${names(c.winners)} ${c.winners.length > 1 ? "tie" : "wins"} with ${c.score}`;
+const winLine = (c) => `${names(c.winners)} ${c.winners.length > 1 ? "tie" : "wins"} with ${c.score}${c.tiebreak ? ", by filling the card first" : ""}`;
 const recapHtml = (c) => `<h2>${esc(winLine(c))}</h2>${recapLines(c).map((l) => `<p>${esc(l)}</p>`).join("")}<button class="btn" id="srecap">Share recap</button>`;
 function recapText() {
   const i = cur.info, me = cur.me, g = me.sq.map((q) => (q[0] === "hit" ? "🟩" : "⬜"));
@@ -404,7 +404,7 @@ const FAQ = [
     ["Does the game end at the first bingo?", "No. Keep playing until the final whistle. Most points wins."],
     ["Can one square count for more than one pattern?", "Yes. A corner can help a row, a column, a diagonal and four corners all at once."],
     ["Has anyone ever filled a whole card?", "It's possible, but expect it about once in every thousand cards."],
-    ["What happens in a tie?", "You share the place, and you both get credit for the win."],
+    ["What happens in a tie?", "You share the place, and you both get credit for the win. The one exception is two full cards with the same score: whoever filled theirs first wins."],
     ["How do the overall standings work?", "They add up your points from every game, so playing more games helps. Weeks run Tuesday through Monday. A win only counts when at least two people played."]]],
   ["Alerts", [
     ["What will I get alerts for?", "Bingos, being one square away from a diagonal or bigger (or your first line), and your final result. They cover every game you have a card for."],

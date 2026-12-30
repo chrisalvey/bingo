@@ -392,6 +392,9 @@ export const FIRST_BONUS = 3;
 // Swaps each player gets per game.
 export const SWAPS = 3;
 
+// Is a ahead of b? Level on points with two full cards, whoever filled theirs first is ahead.
+export const ahead = (a, b) => a.score > b.score || (a.score === b.score && !!a.full && !!b.full && a.full < b.full);
+
 // cards: [{key, name, squares:[id], joined_at}] -> same order, with score and patterns.
 export function scoreCards(cards, props) {
   const by = new Map(props.map((p) => [p.id, p])), first = {};
@@ -409,6 +412,7 @@ export function scoreCards(cards, props) {
   for (const c of out) {
     c.firsts = [...new Set(c.pats.filter((p) => p.done && p.at === first[p.type]).map((p) => p.type))];
     c.score = c.hits + c.pats.filter((p) => p.done).reduce((s, p) => s + p.pts, 0) + c.firsts.length * FIRST_BONUS;
+    c.full = c.pats.find((p) => p.id === "full").at; // when the whole card was filled, or null
   }
   return out;
 }

@@ -1,6 +1,6 @@
 // Game flow: list games, join, refresh from ESPN, build replies for the phone app.
 // The database (store) and the network (espn) are passed in, so this runs in tests too.
-import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, liveChance, hopeful, absent, SWAPS, PATTERNS } from "./engine.js";
+import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, liveChance, hopeful, absent, ahead, SWAPS, PATTERNS } from "./engine.js";
 import { okEndpoint } from "./push.js";
 import { keyOf, fullName, tidy, displays, closest } from "./names.js";
 
@@ -88,7 +88,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const final = !!overAt && now() - Date.parse(overAt) > 10 * MIN;
     const next = { ...row, info: { ...info(g), overAt, quiet: absent(props, g, out) }, props, kickoff: iso(Date.parse(g.date)), updated_at: iso(now()), final };
     await store.saveGame(next);
-    if (final) for (const c of scoreCards(await cardsOf(row.id), props)) await store.setCard(c.id, { score: c.score });
+    if (final) for (const c of scoreCards(await cardsOf(row.id), props)) await store.setCard(c.id, { score: c.score, full_at: c.full ? iso(c.full) : null });
     if (next.info.state !== "pre") await alerts(next).catch((e) => console.error("alerts", e));
     return next;
   }
@@ -106,7 +106,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
         if (sq) bits.push(`One square away: ${sq.t} (${sq.s}) for ${near[0].name.toLowerCase()}`);
       }
     } else if (!seen.has("final") && !row.info.called) {
-      const rank = 1 + scored.filter((o) => o.score > c.score).length; fresh.push("final");
+      const rank = 1 + scored.filter((o) => ahead(o, c)).length; fresh.push("final");
       bits.push(scored.length > 1 ? `Final: ${rank === 1 ? "you won" : `you finished #${rank} of ${scored.length}`} with ${c.score} points` : `Final: you scored ${c.score} points`);
     }
     return { fresh, text: bits.join(". ") };
@@ -169,21 +169,21 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
 
   function recap(row, scored) {
     if (row.info.state !== "post" || row.info.called || !scored.length) return null;
-    const by = new Map(row.props.map((p) => [p.id, p])), top = scored[0].score, pick = (a, f) => a.reduce((x, y) => (!x || f(y) > f(x) ? y : x), null);
+    const by = new Map(row.props.map((p) => [p.id, p])), top = scored[0].score, won = scored.filter((c) => !scored.some((o) => ahead(o, c))), pick = (a, f) => a.reduce((x, y) => (!x || f(y) > f(x) ? y : x), null);
     const flat = scored.flatMap((c) => c.pats.map((p) => ({ ...p, who: c.name, card: c })));
     const best = pick(flat.filter((p) => p.done), (p) => p.pts * 1e14 - p.at), firstB = pick(flat.filter((p) => p.done), (p) => -p.at), miss = pick(flat.filter((p) => !p.done && p.left === 1), (p) => p.pts);
     const rare = pick(scored.flatMap((c) => c.squares.filter((s) => by.get(s)?.st === "hit").map((s) => ({ p: by.get(s), who: c.name }))), (x) => -x.p.p);
     const ms1 = miss && by.get(miss.card.squares[PT[miss.id].cells.find((i) => by.has(miss.card.squares[i]) && by.get(miss.card.squares[i]).st !== "hit")]);
-    return { winners: scored.filter((c) => c.score === top).map((c) => c.name), score: top,
+    return { winners: won.map((c) => c.name), score: top, tiebreak: scored.some((c) => c.score === top && !won.includes(c)),
       best: best && { who: best.who, name: best.name, pts: best.pts }, first: firstB && { who: firstB.who, name: firstB.name },
       miss: miss && ms1 && { who: miss.who, name: miss.name, pts: miss.pts, t: ms1.t, s: ms1.s }, rare: rare && { who: rare.who, t: rare.p.t, s: rare.p.s, p: rare.p.p } };
   }
 
   async function reply(row, cards, key, full) {
     const [msgs, reacts, d] = await Promise.all([store.messages(row.id), store.reactions(row.id), shown()]);
-    const scored = scoreCards(cards, row.props).sort((a, b) => b.score - a.score || b.hits - a.hits || a.name.localeCompare(b.name));
+    const scored = scoreCards(cards, row.props).sort((a, b) => b.score - a.score || ahead(b, a) - ahead(a, b) || b.hits - a.hits || a.name.localeCompare(b.name));
     const by = new Map(row.props.map((p) => [p.id, p])), me = scored.find((c) => c.key === key);
-    const rank = (c) => 1 + scored.filter((o) => o.score > c.score).length;
+    const rank = (c) => 1 + scored.filter((o) => ahead(o, c)).length;
     const out = { game: row.id, info: row.info, kickoff: row.kickoff, updated: row.updated_at, now: iso(now()),
       board: scored.map((c) => ({ name: c.name, score: c.score, hits: c.hits, dead: c.dead, rank: rank(c), firsts: c.firsts, pats: c.pats.filter((p) => p.done).map((p) => p.id) })) };
     let nMiss = 0, nHit = 0;
@@ -259,11 +259,11 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const d = new Date(now() - 6 * 60 * MIN); let since; // Central standard time is close enough for week edges
     if (scope === "season") since = Date.UTC(d.getUTCMonth() >= 7 ? d.getUTCFullYear() : d.getUTCFullYear() - 1, 7, 1);
     else since = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 5) % 7), 6); // football week: Tuesday to Monday
-    const rows = await store.finalScores(iso(since)); let live = 0;
-    for (const g of await store.started(iso(since), iso(now()))) { if (g.info.state === "pre" || g.info.called) continue; if (g.info.state === "in") live++; for (const c of scoreCards(await cardsOf(g.id), g.props)) rows.push({ game: g.id, key: c.key, score: c.score, live: g.info.state === "in" }); }
+    const rows = (await store.finalScores(iso(since))).map((r) => ({ ...r, full: ms(r.full_at) })); let live = 0;
+    for (const g of await store.started(iso(since), iso(now()))) { if (g.info.state === "pre" || g.info.called) continue; if (g.info.state === "in") live++; for (const c of scoreCards(await cardsOf(g.id), g.props)) rows.push({ game: g.id, key: c.key, score: c.score, full: c.full, live: g.info.state === "in" }); }
     const games = {}, P = {}, d2 = await shown(); for (const r of rows) (games[r.game] ||= []).push(r);
-    for (const rs of Object.values(games)) { const top = Math.max(...rs.map((r) => r.score)); for (const r of rs) {
-      const p = (P[r.key] ||= { name: d2.get(r.key) || "Player", score: 0, games: 0, wins: 0, best: 0 }); p.score += r.score; p.games++; p.best = Math.max(p.best, r.score); if (rs.length > 1 && r.score === top && !r.live) p.wins++;
+    for (const rs of Object.values(games)) { for (const r of rs) {
+      const p = (P[r.key] ||= { name: d2.get(r.key) || "Player", score: 0, games: 0, wins: 0, best: 0 }); p.score += r.score; p.games++; p.best = Math.max(p.best, r.score); if (rs.length > 1 && !r.live && !rs.some((o) => ahead(o, r))) p.wins++;
     } }
     const list = Object.values(P).sort((a, b) => b.score - a.score || b.wins - a.wins || a.name.localeCompare(b.name));
     return { scope: scope === "season" ? "season" : "week", live, games: Object.keys(games).length, list: list.map((p) => ({ ...p, rank: 1 + list.filter((o) => o.score > p.score).length })) };
