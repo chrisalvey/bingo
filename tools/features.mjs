@@ -6,26 +6,27 @@ const [, , dir, lg] = process.argv, full = JSON.parse(fs.readFileSync(`${dir}/${
 const clock = { t: kick - 36e5 }, store = memStore(), sent = [], id = (lg.startsWith("nfl") ? "nfl-" : "cfb-") + lg.split("_")[1];
 const svc = makeService({ store, espn: fakeEspn(lg + ".json", clock), now: () => clock.t, push: { key: async () => "k", send: async (s, m) => { sent.push(m); return s.endpoint.includes("gone") ? "gone" : "sent"; } } });
 const no = (p, re) => assert.rejects(p, (e) => re.test(e.message) || assert.fail(e.message));
-for (const n of ["Chris", "Sam", "Pat"]) await svc.join(id, n);
-let r = await svc.state(id, "Chris", true); const [a, b] = r.me.ids.filter((x) => x !== "FREE");
-r = await svc.star(id, "Chris", a); assert.equal(r.me.star, a); assert.ok(r.me.edit);
-r = await svc.swap(id, "Chris", a); assert.ok(!r.me.ids.includes(a)); assert.equal(r.me.star, null, "swapping the star clears it"); assert.equal(new Set(r.me.ids).size, 25); assert.ok(r.defs[r.swappedIn]);
-await no(svc.swap(id, "Chris", b), /already used/); await no(svc.star(id, "Chris", a), /isn't on your card/); await no(svc.star(id, "Nobody", b), /Get a card/); await no(svc.star(id, "Chris", "FREE"), /isn't on/);
-for (const n of ["Chris", "Sam", "Pat"]) { const m = (await svc.state(id, n, true)); const best = Object.entries(m.defs).sort((x, y) => y[1].p - x[1].p)[0][0]; await svc.star(id, n, best); }
-await svc.say(id, "Sam", "  you're\n going   down <b>  "); await no(svc.say(id, "Sam", "again"), /Slow/); await no(svc.say(id, "Pat", " "), /Type/); await no(svc.say(id, "Pat", "x".repeat(141)), /140/);
-r = await svc.state(id, "Pat"); assert.equal(r.chat[0].body, "you're going down <b>");
-const keys = { p256dh: "B".repeat(87), auth: "a".repeat(22) }; await svc.pushOn(id, "Chris", { endpoint: "https://fcm.googleapis.com/x", keys }); await svc.pushOn(id, "Sam", { endpoint: "https://web.push.apple.com/gone", keys });
-await no(svc.pushOn(id, "Pat", { endpoint: "https://evil.example/x", keys }), /supported/); assert.ok(!okEndpoint("https://fcm.googleapis.com.evil.com/x") && !okEndpoint("http://fcm.googleapis.com/x") && okEndpoint("https://web.push.apple.com/abc"));
+for (const n of ["Chris", "Sam", "Pat"]) await svc.join(id, n, "Tester");
+let r = await svc.state(id, "Chris Tester", true); const [a, b] = r.me.ids.filter((x) => x !== "FREE");
+r = await svc.star(id, "Chris Tester", a); assert.equal(r.me.star, a); assert.ok(r.me.edit);
+r = await svc.swap(id, "Chris Tester", a); assert.ok(!r.me.ids.includes(a)); assert.equal(r.me.star, null, "swapping the star clears it"); assert.equal(new Set(r.me.ids).size, 25); assert.ok(r.defs[r.swappedIn]);
+await no(svc.swap(id, "Chris Tester", b), /already used/); await no(svc.star(id, "Chris Tester", a), /isn't on your card/); await no(svc.star(id, "Nobody Tester", b), /Get a card/); await no(svc.star(id, "Chris Tester", "FREE"), /isn't on/);
+for (const n of ["Chris", "Sam", "Pat"]) { const m = (await svc.state(id, n + " Tester", true)); const best = Object.entries(m.defs).sort((x, y) => y[1].p - x[1].p)[0][0]; await svc.star(id, n + " Tester", best); }
+await svc.say(id, "Sam Tester", "  you're\n going   down <b>  "); await no(svc.say(id, "Sam Tester", "again"), /Slow/); await no(svc.say(id, "Pat Tester", " "), /Type/); await no(svc.say(id, "Pat Tester", "x".repeat(141)), /140/);
+r = await svc.state(id, "Pat Tester"); assert.equal(r.chat[0].body, "you're going down <b>");
+const keys = { p256dh: "B".repeat(87), auth: "a".repeat(22) }; await svc.pushOn(id, "Chris Tester", { endpoint: "https://fcm.googleapis.com/x", keys }); await svc.pushOn(id, "Sam Tester", { endpoint: "https://web.push.apple.com/gone", keys });
+await no(svc.pushOn(id, "Pat Tester", { endpoint: "https://evil.example/x", keys }), /supported/); assert.ok(!okEndpoint("https://fcm.googleapis.com.evil.com/x") && !okEndpoint("http://fcm.googleapis.com/x") && okEndpoint("https://web.push.apple.com/abc"));
 sent.length = 0; let reacted = false, late = false, kinds = {};
 for (clock.t = kick; clock.t <= end + 15 * 6e4; clock.t += 30e3) {
   await svc.tick();
-  if (!reacted && clock.t > kick + 45 * 6e4) { r = await svc.state(id, "Pat"); const ref = r.feed[0].ref; r = await svc.react(id, "Pat", ref, "🔥"); assert.deepEqual(r.feed.find((f) => f.ref === ref).r["🔥"], [1, true]); r = await svc.react(id, "Pat", ref, "🔥"); assert.deepEqual(r.feed.find((f) => f.ref === ref).r, {}); await no(svc.react(id, "Pat", "h:nope", "🔥"), /corrected/); await no(svc.react(id, "Pat", ref, "<b>"), /Unknown/); await no(svc.star(id, "Chris", b), /locked/); reacted = true;
-    r = await svc.join(id, "Late"); const o = r.me.ids.find((x) => x !== "FREE"); assert.ok(r.me.edit); await svc.star(id, "Late", o); const j = clock.t; clock.t += 6 * 6e4; await no(svc.swap(id, "Late", o), /locked/); clock.t = j; late = true; const w = await svc.overall("week"); assert.equal(w.live, 1); assert.ok(w.list.every((p) => p.wins === 0)); }
-  for (const f of (await svc.state(id, "Sam")).feed) kinds[f.k] = 1;
+  if (!reacted && clock.t > kick + 45 * 6e4) { r = await svc.state(id, "Pat Tester"); const ref = r.feed[0].ref; r = await svc.react(id, "Pat Tester", ref, "🔥"); assert.deepEqual(r.feed.find((f) => f.ref === ref).r["🔥"], [1, true]); r = await svc.react(id, "Pat Tester", ref, "🔥"); assert.deepEqual(r.feed.find((f) => f.ref === ref).r, {}); await no(svc.react(id, "Pat Tester", "h:nope", "🔥"), /corrected/); await no(svc.react(id, "Pat Tester", ref, "<b>"), /Unknown/); await no(svc.star(id, "Chris Tester", b), /locked/); reacted = true;
+    r = await svc.join(id, "Late", "Tester"); const o = r.me.ids.find((x) => x !== "FREE"); assert.ok(r.me.edit); await svc.star(id, "Late Tester", o); const j = clock.t; clock.t += 6 * 6e4; await no(svc.swap(id, "Late Tester", o), /locked/); clock.t = j; late = true; const w = await svc.overall("week"); assert.equal(w.live, 1); assert.ok(w.list.every((p) => p.wins === 0)); }
+  for (const f of (await svc.state(id, "Sam Tester")).feed) kinds[f.k] = 1;
 }
-r = await svc.state(id, "Chris", true); const st = r.defs[r.me.star]; assert.ok(late && r.recap);
+r = await svc.state(id, "Chris Tester", true); const st = r.defs[r.me.star]; assert.ok(late && r.recap);
 const w = await svc.overall("week"), s = await svc.overall("season"); assert.deepEqual(w.list, s.list); assert.equal(w.list.length, 4); assert.equal(w.list.reduce((n, p) => n + p.wins, 0), r.recap.winners.length); assert.equal(w.list[0].score, r.recap.score);
 assert.equal(store.S.length, 1, "unsubscribed phone removed"); assert.ok(sent.some((m) => /Final: /.test(m.body)));
 const own = sent.map((m) => m.body); assert.equal(new Set(own).size >= own.length - 2, true);
-console.log(lg, "ok | star", st.t, "p", st.p, "pays", starPts(st), "hit", r.me.starHit, "| kinds", Object.keys(kinds).join(), "| reply bytes", JSON.stringify(await svc.state(id, "Chris")).length);
+assert.ok(!/tester/i.test(JSON.stringify([await svc.view(id, "Sam T"), await svc.overall("week"), sent]))); await no(svc.view(id, "Sam Tester"), /find/); await no(svc.state(id, "Chris"), /Refresh/);
+console.log(lg, "ok | star", st.t, "p", st.p, "pays", starPts(st), "hit", r.me.starHit, "| kinds", Object.keys(kinds).join(), "| reply bytes", JSON.stringify(await svc.state(id, "Chris Tester")).length);
 console.log(" recap", JSON.stringify(r.recap)); console.log(" alerts", sent.length, own.slice(0, 8)); console.log(" overall", JSON.stringify(w.list));

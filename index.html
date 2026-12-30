@@ -27,6 +27,7 @@ h2{font-size:21px;font-weight:700;margin:24px 0 8px}
 p{margin:0 0 12px}.dim{color:var(--dim)}
 .btn{background:var(--gold);color:var(--ink);border:0;border-radius:10px;min-height:48px;padding:0 20px;font-weight:700;font-size:19px}
 .btn:disabled{opacity:.55}.ghost{background:none;border:1px solid var(--line);color:var(--chalk);border-radius:10px;min-height:44px;padding:0 14px;font-weight:600}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 label{display:block;font-weight:600;margin:16px 0 6px}
 input{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper);color:var(--ink);padding:0 14px;font-size:20px;font-weight:600}
 .g{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--turf2);border:0;border-radius:12px;padding:12px 14px;margin:0 0 8px;min-height:62px}
@@ -84,8 +85,9 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
   <section id="home">
     <h1>Football Bingo</h1>
     <p class="dim">Pick a game, get a card, watch it fill itself. Play as many games as you like.</p>
-    <label for="name">Your name</label>
-    <input id="name" maxlength="20" autocomplete="nickname" autocapitalize="words" placeholder="Same name every time" enterkeyhint="done">
+    <div class="two"><div><label for="first">First name</label><input id="first" maxlength="30" autocomplete="given-name" autocapitalize="words" enterkeyhint="next"></div>
+    <div><label for="last">Last name</label><input id="last" maxlength="30" autocomplete="family-name" autocapitalize="words" enterkeyhint="done"></div></div>
+    <p class="dim" style="margin:8px 0 0;font-size:16px">Other players see your first name and last initial.</p>
     <div id="herr" class="err" role="alert" hidden></div>
     <div class="row" style="margin-top:12px"><button class="ghost" data-overall>Overall standings</button></div>
     <div id="games"><p class="dim" style="margin-top:20px">Loading games…</p></div>
@@ -109,13 +111,14 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
 <div id="toast" role="status"></div>
 <script type="module">
 import { PATTERNS, FIRST_BONUS } from "./supabase/functions/bingo/engine.js";
+import { keyOf, fullName, tidy } from "./supabase/functions/bingo/names.js";
 const API = "https://jkkfrcufnwabqylkyxrf.supabase.co/functions/v1/bingo";
 const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impra2ZyY3VmbndhYnF5bGt5eHJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg2Mjc3NzksImV4cCI6MjExNDIwMzc3OX0.HXqKVi_erEsth_eLRKFO1Lc68dzsYyUFFOk3XIvMtmw"; // public key, safe to ship
 const $ = (i) => document.getElementById(i), esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const mem = { get(k) { try { return localStorage.getItem("fb." + k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem("fb." + k, v); } catch {} } };
 const EMOJI = ["👏", "🔥", "😂", "💀"], STAR = '<span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#1d2320" d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg></span>';
 const PT = Object.fromEntries(PATTERNS.map((p) => [p.id, p]));
-let game = null, name = mem.get("name"), defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
+let game = null, name = mem.get("name").includes(" ") ? mem.get("name") : "", defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
 
 async function api(body) {
   let r; try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + KEY, apikey: KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(25000) }); }
@@ -132,7 +135,7 @@ const fail = (el, m) => { $(el).textContent = m || ""; $(el).hidden = !m; };
 
 /* ---- game list ---- */
 async function home() {
-  clearTimeout(timer); seq++; game = null; cur = null; $("home").hidden = false; $("play").hidden = true; $("name").value = name; document.title = "Football Bingo";
+  clearTimeout(timer); seq++; game = null; cur = null; $("home").hidden = false; $("play").hidden = true; if (!$("first").value) $("first").value = mem.get("first") || mem.get("name").split(" ")[0]; if (!$("last").value) $("last").value = mem.get("last"); document.title = "Football Bingo";
   try { list = (await api({ action: "games" })).games; draw(); } catch (e) { $("games").innerHTML = `<div class="err" style="margin-top:20px">${esc(e.message)}</div><button class="ghost" id="retry">Try again</button>`; $("retry").onclick = home; }
 }
 function draw() {
@@ -143,34 +146,40 @@ function draw() {
   $("games").innerHTML = sec("You're invited", inv) + sec("Live now", rest.filter((g) => g.state === "in")) + days.map((d) => sec(d === dayOf(Date.now()) ? "Today" : d, pre.filter((g) => dayOf(g.kickoff) === d))).join("") + sec("Finished", rest.filter((g) => g.state === "post")) || `<p class="dim" style="margin-top:20px">No games in the next week.</p>`;
 }
 $("games").onclick = (e) => { const b = e.target.closest(".g"); if (b) join(b.dataset.id); };
-$("name").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
+$("first").onkeydown = (e) => { if (e.key === "Enter") $("last").focus(); }; $("last").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
 // Names this phone has already used or confirmed, so we only ask once.
-const keyOf = (n) => n.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 const known = () => { let a = []; try { a = JSON.parse(mem.get("names")) || []; } catch {} const n = mem.get("name"); return n ? [...a, keyOf(n)] : a; };
 const learn = (n) => mem.set("names", JSON.stringify([...new Set([...known(), keyOf(n)])].slice(-20)));
 function isYou(w) {
   return new Promise((done) => {
-    open(`<h3>${esc(w.name)} is already playing. Is that you?</h3><p>${esc(w.name)} has ${w.games === 1 ? "a card in 1 game" : `cards in ${w.games} games`}${w.last ? `, most recently ${esc(w.last)}` : ""}.</p><button class="btn" data-you="1">Yes, that's me</button><button class="btn second" data-you="">No, I'm someone else</button>`);
-    $("dclose").hidden = true; let ans = false;
+    const f = fullName(w), near = w.match === "near";
+    open(`<h3>${near ? `Did you mean ${esc(f)}?` : `${esc(f)} is already playing. Is that you?`}</h3><p>${near ? "That name is already on the list." : `${esc(w.first)} has ${w.games === 1 ? "a card in 1 game" : `cards in ${w.games} games`}${w.recent ? `, most recently ${esc(w.recent)}` : ""}.`}</p><button class="btn" data-you="1">Yes, that's me</button><button class="btn second" data-you="">No, I'm someone else</button>`);
+    $("dclose").hidden = true; let ans = null;
     $("dbody").querySelectorAll("[data-you]").forEach((b) => (b.onclick = () => { ans = !!b.dataset.you; $("dlg").close(); }));
     $("dlg").addEventListener("close", () => { $("dclose").hidden = false; done(ans); }, { once: true });
   });
 }
 async function join(id) {
-  if (busy) return; const n = $("name").value.trim(); fail("herr");
-  if (!n) { fail("herr", "Type your name first."); $("name").focus(); return; }
+  if (busy) return; fail("herr"); let n = tidy($("first").value, $("last").value);
+  if (n.error) { fail("herr", n.error); $($("first").value.trim() ? "last" : "first").focus(); return; }
   busy = true;
-  if (!known().includes(keyOf(n))) {
+  if (!known().includes(keyOf(fullName(n)))) {
     try {
-      const w = await api({ action: "who", name: n });
-      if (w.taken && !(await isYou(w))) { busy = false; fail("herr", `${w.name} is taken. Try adding your last initial.`); $("name").focus(); return; }
+      const w = await api({ action: "who", ...n });
+      if (w.match === "none") n = w;
+      else {
+        const yes = await isYou(w); if (yes) n = w;
+        else if (yes === null) { busy = false; return; } // closed without answering
+        else if (w.match === "same") { busy = false; fail("herr", `Two people can't share a full name. Add a middle initial after your first name, like "${n.first} J".`); $("first").focus(); return; }
+      }
     } catch (e) { busy = false; return fail("herr", e.message); }
   }
+  $("first").value = n.first; $("last").value = n.last;
   const b = document.querySelector(`.g[data-id="${CSS.escape(id)}"] .r`); if (b) b.innerHTML = "<b>Dealing…</b>";
-  try { const r = await api({ action: "join", game: id, name: n }); enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
+  try { const r = await api({ action: "join", game: id, first: n.first, last: n.last }); mem.set("first", n.first); mem.set("last", n.last); enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
 }
 function enter(r) {
-  game = r.game; name = r.me.name; mem.set("name", name); learn(name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
+  game = r.game; name = r.full || name; mem.set("name", name); learn(name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
   history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan(); alertLabel();
 }
 
@@ -259,7 +268,7 @@ const key8 = (k) => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/")
 const sub = async () => { const r = canPush && (await navigator.serviceWorker.getRegistration()); return r ? r.pushManager.getSubscription() : null; };
 async function alertLabel() { const on = mem.get("alerts") === name && !!(await sub().catch(() => null)); $("alerts").textContent = on ? "Turn off alerts" : "Turn on alerts"; $("alerts").dataset.on = on ? "1" : ""; }
 $("alerts").onclick = async () => {
-  if (!canPush) return open(ios ? `<h3>Alerts on iPhone</h3><p>Apple only allows alerts for apps on your Home Screen.</p><ol style="font-size:18px;padding-left:22px"><li>Open this page in Safari and tap Share.</li><li>Tap <b>Add to Home Screen</b>.</li><li>Open Bingo from your Home Screen and type the same name, <b>${esc(name)}</b>.</li><li>Tap <b>Turn on alerts</b> again.</li></ol>` : `<h3>Alerts aren't available</h3><p>This browser doesn't support them. Try Chrome.</p>`);
+  if (!canPush) return open(ios ? `<h3>Alerts on iPhone</h3><p>Apple only allows alerts for apps on your Home Screen.</p><ol style="font-size:18px;padding-left:22px"><li>Open this page in Safari and tap Share.</li><li>Tap <b>Add to Home Screen</b>.</li><li>Open Bingo from your Home Screen and enter the same name, <b>${esc(name)}</b>.</li><li>Tap <b>Turn on alerts</b> again.</li></ol>` : `<h3>Alerts aren't available</h3><p>This browser doesn't support them. Try Chrome.</p>`);
   const b = $("alerts"); b.disabled = true;
   try {
     if (b.dataset.on) { const s = await sub(); if (s) { await api({ action: "pushoff", endpoint: s.endpoint }); await s.unsubscribe(); } mem.set("alerts", ""); toast("Alerts are off"); }
@@ -283,11 +292,11 @@ $("dbody").onclick = async (e) => { const s = e.target.closest("[data-scope]"); 
   try { const r = await act({ action: b.dataset.do, square: b.dataset.id }); $("dlg").close(); toast(r.swappedIn ? `You got: ${r.defs[r.swappedIn].t} (${r.defs[r.swappedIn].s})` : "Star set"); } catch (x) { open(`<h3>That didn't work</h3><p>${esc(x.message)}</p>`); poll(); } };
 $("board").onclick = async (e) => { const b = e.target.closest(".who"); if (!b) return; const n = cur.board[+b.dataset.n].name;
   open(`<h3>${esc(n)}</h3><p>Loading card…</p>`);
-  try { const r = await api({ action: "state", game, name: n, full: true }); if ($("dlg").open) open(`<h3>${esc(n)}, ${r.me.score} pts</h3><div class="grid">${squares(r.me, r.defs, null, false)}</div>`); } catch (x) { open(`<h3>${esc(n)}</h3><p>${esc(x.message)}</p>`); } };
+  try { const r = await api({ action: "view", game, who: n }); if ($("dlg").open) open(`<h3>${esc(n)}, ${r.me.score} pts</h3><div class="grid">${squares(r.me, r.defs, null, false)}</div>`); } catch (x) { open(`<h3>${esc(n)}</h3><p>${esc(x.message)}</p>`); } };
 $("rules").onclick = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
   open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr><tr><td>Your star square, if it fills</td><td>+4 to 25</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
 <h4>Star and swap</h4><p>Before kickoff, tap a square to make it your star. The less likely it is, the more it pays. You can change your star until kickoff. You can also swap one square per game for a random one. If you join late, you get 5 minutes to do both.</p>
-<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same name every time and your cards will be waiting. If someone already has your name, add your last initial.</p>
+<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same first and last name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
 <h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you only get props that are still undecided.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
 <h4>Reading your card</h4><ul><li><b>Pink:</b> filled. <b>Gray:</b> missed.</li><li><b>Solid green outline:</b> part of a finished pattern.</li><li><b>Dashed green outline:</b> one square away from a pattern.</li><li><b>Green bar:</b> progress toward the number.</li></ul>`); };

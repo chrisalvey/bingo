@@ -2,6 +2,7 @@
 // The database (store) and the network (espn) are passed in, so this runs in tests too.
 import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, starPts, PATTERNS } from "./engine.js";
 import { okEndpoint } from "./push.js";
+import { keyOf, fullName, tidy, displays, closest } from "./names.js";
 
 const LEAGUES = { nfl: "nfl", cfb: "college-football" };
 const MIN = 60e3, OPEN_AHEAD = 4 * 24 * 60 * MIN;
@@ -9,16 +10,15 @@ const iso = (t) => new Date(t).toISOString();
 const PT = Object.fromEntries(PATTERNS.map((p) => [p.id, p])), EDIT_LATE = 5 * MIN;
 export const EMOJI = ["👏", "🔥", "😂", "💀"];
 export class Oops extends Error {}
-export const nameKey = (n) => n.toLowerCase();
-export function cleanName(n) {
-  const s = String(n || "").normalize("NFKC").replace(/[\p{C}]/gu, "").replace(/\s+/g, " ").trim();
-  if (!s) throw new Oops("Type your name first."); if ([...s].length > 20) throw new Oops("Keep your name to 20 characters.");
-  return s;
-}
+// Every request after joining identifies the player by full name.
+const myKey = (n) => { const k = keyOf(n); if (!k) throw new Oops("Enter your first and last name."); if (!k.includes(" ")) throw new Oops("Refresh the page and enter your first and last name."); return k; };
 const splitId = (id) => { const m = /^(nfl|cfb)-(\d{4,12})$/.exec(String(id || "")); if (!m) throw new Oops("That game link doesn't look right."); return [LEAGUES[m[1]], m[2]]; };
 
 export function makeService({ store, espn, push = null, now = () => Date.now(), rnd = Math.random }) {
   let list = null;
+  // Cards carry the short display name. Full names only ever go back to the player who typed them.
+  const shown = async () => displays(await store.people());
+  const cardsOf = async (id) => { const [c, d] = await Promise.all([store.cards(id), shown()]); return c.map((x) => ({ ...x, name: d.get(x.key) || "Player" })); };
 
   async function games() {
     if (list && now() - list.t < MIN) return list.v;
@@ -77,7 +77,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const final = !!overAt && now() - Date.parse(overAt) > 10 * MIN;
     const next = { ...row, info: { ...info(g), overAt }, props, kickoff: iso(Date.parse(g.date)), updated_at: iso(now()), final };
     await store.saveGame(next);
-    if (final) for (const c of scoreCards(await store.cards(row.id), props)) await store.setCard(c.id, { score: c.score });
+    if (final) for (const c of scoreCards(await cardsOf(row.id), props)) await store.setCard(c.id, { score: c.score });
     if (next.info.state !== "pre") await alerts(next).catch((e) => console.error("alerts", e));
     return next;
   }
@@ -102,7 +102,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
   }
   async function alerts(row) {
     if (!push) return;
-    const cards = await store.cards(row.id), subs = await store.pushes(cards.map((c) => c.person_id));
+    const cards = await cardsOf(row.id), subs = await store.pushes(cards.map((c) => c.person_id));
     if (!subs.length) return;
     const scored = scoreCards(cards, row.props), i = row.info, title = `${i.away.abbr} ${i.away.score}, ${i.home.abbr} ${i.home.score}`;
     await Promise.allSettled(scored.map(async (c) => {
@@ -117,7 +117,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const gone = new Set(row.props.filter((p) => p.who && out.has(p.who)).map((p) => p.id));
     if (!gone.size) return row.props;
     const left = row.props.filter((p) => !gone.has(p.id)), by = new Map(row.props.map((p) => [p.id, p]));
-    for (const c of await store.cards(row.id)) {
+    for (const c of await cardsOf(row.id)) {
       if (!c.squares.some((s) => gone.has(s))) continue;
       const sq = [...c.squares]; let star = c.star;
       sq.forEach((s, i) => { if (!gone.has(s)) return;
@@ -146,8 +146,8 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
         if (p.done) (at[p.at] ||= []).push(p);
         else if (p.dead && p.left === 1) { const id = c.squares[PT[p.id].cells.find((i) => by.has(c.squares[i]) && by.get(c.squares[i]).st === "dead")]; if (id) (lost[id] ||= []).push(p); }
       }
-      for (const [t, ps] of Object.entries(at)) out.push({ k: "bingo", ref: `b:${c.key}:${ps.map((p) => p.id).join("+")}`, t: `Bingo! ${ps.map((p) => p.name).join(" + ")}`, s: "+" + ps.reduce((n, p) => n + p.pts, 0), at: +t, who: [c.name] });
-      for (const [id, ps] of Object.entries(lost)) out.push({ k: "miss", ref: `m:${c.key}:${id}`, t: `${by.get(id).t} missed`, s: `Cost ${ps.map((p) => p.name.toLowerCase()).join(", ")}`, at: ms(by.get(id).at) || 0, who: [c.name] });
+      for (const [t, ps] of Object.entries(at)) out.push({ k: "bingo", ref: `b:${c.id}:${ps.map((p) => p.id).join("+")}`, t: `Bingo! ${ps.map((p) => p.name).join(" + ")}`, s: "+" + ps.reduce((n, p) => n + p.pts, 0), at: +t, who: [c.name] });
+      for (const [id, ps] of Object.entries(lost)) out.push({ k: "miss", ref: `m:${c.id}:${id}`, t: `${by.get(id).t} missed`, s: `Cost ${ps.map((p) => p.name.toLowerCase()).join(", ")}`, at: ms(by.get(id).at) || 0, who: [c.name] });
     }
     const o = { bingo: 0, miss: 1, hit: 2 };
     return out.sort((a, b) => b.at - a.at || o[a.k] - o[b.k]);
@@ -166,7 +166,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
   }
 
   async function reply(row, cards, key, full) {
-    const [msgs, reacts] = await Promise.all([store.messages(row.id), store.reactions(row.id)]);
+    const [msgs, reacts, d] = await Promise.all([store.messages(row.id), store.reactions(row.id), shown()]);
     const scored = scoreCards(cards, row.props).sort((a, b) => b.score - a.score || b.hits - a.hits || a.name.localeCompare(b.name));
     const by = new Map(row.props.map((p) => [p.id, p])), me = scored.find((c) => c.key === key);
     const rank = (c) => 1 + scored.filter((o) => o.score > c.score).length;
@@ -177,7 +177,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
       const r = {}; for (const x of reacts) if (x.ref === e.ref) { (r[x.emoji] ||= [0, false])[0]++; if (x.key === key) r[x.emoji][1] = true; }
       return { ...e, r };
     });
-    out.chat = msgs; out.recap = recap(row, scored);
+    out.chat = msgs.map(({ id, key: k, body, at }) => ({ id, name: d.get(k) || "Player", body, at })); out.recap = recap(row, scored);
     if (me) {
       out.me = { name: me.name, ids: me.squares, sq: me.squares.map((s) => { const p = by.get(s); return p ? [p.st, p.cur] : ["hit", 0]; }), score: me.score, hits: me.hits, dead: me.dead, rank: rank(me), firsts: me.firsts, star: me.star || null, starHit: me.starHit, swapped: !!me.swapped, edit: canEdit(row, me), editUntil: editUntil(row, me), pats: me.pats.map(({ id, done, dead, left }) => ({ id, done, dead, left })) };
       if (full) out.defs = Object.fromEntries(me.squares.filter((s) => by.has(s)).map((s) => { const p = by.get(s); return [s, { t: p.t, s: p.s, d: p.d, n: p.n, p: p.p, star: starPts(p) }]; }));
@@ -185,32 +185,33 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     return out;
   }
 
-  async function join(id, rawName) {
-    const name = cleanName(rawName), key = nameKey(name);
+  async function join(id, first, last) {
+    const who = tidy(first, last); if (who.error) throw new Oops(who.error);
+    const key = keyOf(fullName(who));
     let row = (await load(id)) || (await create(id));
     row = await refresh(row);
-    let cards = await store.cards(id);
+    let cards = await cardsOf(id);
     if (!cards.some((c) => c.key === key)) {
       if (row.info.state === "post") throw new Oops("That game is already over.");
       const squares = deal(row.props, rnd);
       if (!squares) throw new Oops("It's too late to join this one. Not enough props are still undecided.");
-      await store.addCard(id, name, key, squares, iso(now()));
-      cards = await store.cards(id);
+      await store.addCard(id, { ...who, name: fullName(who), key }, squares, iso(now()));
+      cards = await cardsOf(id);
     }
-    return reply(row, cards, key, true);
+    return { ...(await reply(row, cards, key, true)), full: fullName(who) };
   }
   async function state(id, name, full) {
     let row = await load(id); if (!row) throw new Oops("Nobody has started this game yet.");
     row = await refresh(row);
-    return reply(row, await store.cards(id), nameKey(cleanName(name)), full);
+    return reply(row, await cardsOf(id), myKey(name), full);
   }
   /* ---------- things players do ---------- */
   async function mine(id, name) {
-    const row = await load(id), key = nameKey(cleanName(name)); if (!row) throw new Oops("Nobody has started this game yet.");
-    const cards = await store.cards(id), card = cards.find((c) => c.key === key); if (!card) throw new Oops("Get a card for this game first.");
+    const row = await load(id), key = myKey(name); if (!row) throw new Oops("Nobody has started this game yet.");
+    const cards = await cardsOf(id), card = cards.find((c) => c.key === key); if (!card) throw new Oops("Get a card for this game first.");
     return { row, cards, card, key };
   }
-  const again = async (row, key) => reply(row, await store.cards(row.id), key, true);
+  const again = async (row, key) => reply(row, await cardsOf(row.id), key, true);
   function editable(row, card, sq) {
     if (!canEdit(row, card)) throw new Oops("Cards are locked once the game starts.");
     const p = row.props.find((x) => x.id === sq); if (!p || !card.squares.includes(sq)) throw new Oops("That square isn't on your card any more.");
@@ -233,7 +234,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
   async function say(id, name, raw) {
     const { row, card, key } = await mine(id, name), body = String(raw || "").normalize("NFKC").replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, " ").replace(/\s+/g, " ").trim();
     if (!body) throw new Oops("Type a message first."); if ([...body].length > 140) throw new Oops("Keep it to 140 characters.");
-    const last = (await store.messages(id)).findLast((m) => m.name === card.name); if (last && now() - last.at < 2000) throw new Oops("Slow down a second.");
+    const last = (await store.messages(id)).findLast((m) => m.key === key); if (last && now() - last.at < 2000) throw new Oops("Slow down a second.");
     await store.say(id, card.person_id, body, iso(now())); return again(row, key);
   }
   async function react(id, name, ref, emoji) {
@@ -246,10 +247,10 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     if (scope === "season") since = Date.UTC(d.getUTCMonth() >= 7 ? d.getUTCFullYear() : d.getUTCFullYear() - 1, 7, 1);
     else since = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 5) % 7), 6); // football week: Tuesday to Monday
     const rows = await store.finalScores(iso(since)); let live = 0;
-    for (const g of await store.started(iso(since), iso(now()))) { if (g.info.state === "pre" || g.info.called) continue; if (g.info.state === "in") live++; for (const c of scoreCards(await store.cards(g.id), g.props)) rows.push({ game: g.id, name: c.name, key: c.key, score: c.score, live: g.info.state === "in" }); }
-    const games = {}, P = {}; for (const r of rows) (games[r.game] ||= []).push(r);
+    for (const g of await store.started(iso(since), iso(now()))) { if (g.info.state === "pre" || g.info.called) continue; if (g.info.state === "in") live++; for (const c of scoreCards(await cardsOf(g.id), g.props)) rows.push({ game: g.id, key: c.key, score: c.score, live: g.info.state === "in" }); }
+    const games = {}, P = {}, d2 = await shown(); for (const r of rows) (games[r.game] ||= []).push(r);
     for (const rs of Object.values(games)) { const top = Math.max(...rs.map((r) => r.score)); for (const r of rs) {
-      const p = (P[r.key] ||= { name: r.name, score: 0, games: 0, wins: 0, best: 0 }); p.score += r.score; p.games++; p.best = Math.max(p.best, r.score); if (rs.length > 1 && r.score === top && !r.live) p.wins++;
+      const p = (P[r.key] ||= { name: d2.get(r.key) || "Player", score: 0, games: 0, wins: 0, best: 0 }); p.score += r.score; p.games++; p.best = Math.max(p.best, r.score); if (rs.length > 1 && r.score === top && !r.live) p.wins++;
     } }
     const list = Object.values(P).sort((a, b) => b.score - a.score || b.wins - a.wins || a.name.localeCompare(b.name));
     return { scope: scope === "season" ? "season" : "week", live, games: Object.keys(games).length, list: list.map((p) => ({ ...p, rank: 1 + list.filter((o) => o.score > p.score).length })) };
@@ -263,10 +264,14 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     if (push) await push.send(sub, { title: "Alerts are on", body: "You'll hear about bingos and close calls.", game: id });
     return { ok: true };
   }
-  // Has anyone played under this name? Lets a new phone ask "is this you?"
-  async function who(raw) {
-    const name = cleanName(raw), p = await store.person(nameKey(name));
-    return p ? { taken: true, name: p.name, games: p.games, last: p.last } : { taken: false, name };
+  // Lets a phone ask "is that you?" when a name is taken, or nearly matches someone on the list.
+  async function who(first, last) {
+    const me = tidy(first, last); if (me.error) throw new Oops(me.error);
+    const all = await store.people(), key = keyOf(fullName(me)), same = all.find((p) => p.key === key), hit = same || closest(me, all);
+    if (!hit) return { match: "none", ...me };
+    const played = await store.played(hit.key);
+    if (same && !played.games) return { match: "none", first: hit.first, last: hit.last }; // on the list, first time playing
+    return { match: same ? "same" : "near", first: hit.first, last: hit.last, ...(same ? played : { games: 0 }) };
   }
   const pushOff = async (endpoint) => { await store.dropPush(String(endpoint || "")); return { ok: true }; };
   const pushKey = async () => ({ key: push ? await push.key() : null });
@@ -276,10 +281,16 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const row = (await load(id)) || (await create(id));
     return { game: row.id, props: row.props.length, players: new Set(row.props.filter((p) => p.who).map((p) => p.who)).size, kickoff: row.kickoff };
   }
+  // Another player's card, looked up by the name shown in the standings.
+  async function view(id, shownAs) {
+    const row = await load(id); if (!row) throw new Oops("Nobody has started this game yet.");
+    const cards = await cardsOf(id), c = cards.find((x) => x.name === shownAs); if (!c) throw new Oops("Can't find that card. Try again in a few seconds.");
+    return reply(row, cards, c.key, true);
+  }
   async function tick() {
     const rows = await store.active(iso(now() + OPEN_AHEAD));
     const r = await Promise.allSettled(rows.map(refresh));
     return { games: rows.length, failed: r.filter((x) => x.status === "rejected").length };
   }
-  return { games, join, state, prep, tick, star, swap, say, react, overall, who, pushOn, pushOff, pushKey };
+  return { games, join, view, state, prep, tick, star, swap, say, react, overall, who, pushOn, pushOff, pushKey };
 }
