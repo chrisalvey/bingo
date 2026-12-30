@@ -103,7 +103,8 @@ async function api(body) {
   const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new Error(j.error || "Something went wrong. Try again in a moment."); return j;
 }
 const img = (t) => (/^https:\/\/a\.espncdn\.com\//.test(t.logo || "") ? `<img src="${esc(t.logo)}" alt="" onerror="this.remove()">` : "");
-const when = (k) => new Date(k).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+const TZ = "America/Chicago"; // every time in the app is shown in Central
+const when = (k) => new Date(k).toLocaleString("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" }) + " CT";
 const fail = (el, m) => { $(el).textContent = m || ""; $(el).hidden = !m; };
 
 /* ---- game list ---- */
@@ -157,7 +158,7 @@ function show(r) {
   document.title = `${i.away.abbr} ${i.away.score}, ${i.home.abbr} ${i.home.score} | Football Bingo`;
   $("cname").textContent = me.name; $("cscore").textContent = me.score; $("grid").innerHTML = squares(me, defs, old);
   $("tally").textContent = `${me.hits} filled, ${me.dead} missed, ${24 - me.hits - me.dead} open`;
-  $("fresh").textContent = "Updated " + new Date(r.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  $("fresh").textContent = "Updated " + new Date(r.updated).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" }) + " CT";
   const near = {};
   if (i.state !== "post") for (const p of me.pats) if (!p.done && !p.dead && p.left === 1) { const c = PT[p.id].cells.find((x) => me.sq[x][0] !== "hit"); (near[c] ||= []).push(PT[p.id]); }
   const sum = (a) => a.reduce((t, p) => t + p.pts, 0), nx = Object.entries(near).sort((a, b) => sum(b[1]) - sum(a[1])).slice(0, 5);
