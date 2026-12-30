@@ -172,8 +172,8 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const rank = (c) => 1 + scored.filter((o) => o.score > c.score).length;
     const out = { game: row.id, info: row.info, kickoff: row.kickoff, updated: row.updated_at,
       board: scored.map((c) => ({ name: c.name, score: c.score, hits: c.hits, dead: c.dead, rank: rank(c), firsts: c.firsts, star: c.starHit, pats: c.pats.filter((p) => p.done).map((p) => p.id) })) };
-    let nMiss = 0;
-    out.feed = events(row, scored).filter((e) => e.k !== "miss" || ++nMiss <= 4).slice(0, 14).map((e) => {
+    let nMiss = 0, nHit = 0;
+    out.feed = events(row, scored).filter((e) => (e.k === "miss" ? ++nMiss <= 4 : e.k === "hit" ? ++nHit <= 8 : true)).slice(0, 14).map((e) => {
       const r = {}; for (const x of reacts) if (x.ref === e.ref) { (r[x.emoji] ||= [0, false])[0]++; if (x.key === key) r[x.emoji][1] = true; }
       return { ...e, r };
     });

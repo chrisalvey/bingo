@@ -46,6 +46,7 @@ input{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper)
 .sq{position:relative;aspect-ratio:1/1.16;border:1px solid var(--rule);background:#fffdf5;border-radius:6px;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden;color:var(--ink);isolation:isolate}
 .sq b{font-weight:700;font-size:clamp(12px,3.65vw,17px);line-height:1;overflow-wrap:anywhere}
 .sq small{font-weight:600;font-size:clamp(10.5px,2.8vw,13px);line-height:1.05;margin-top:3px;color:#59605a}
+.sq b.lw{font-size:clamp(10.5px,3.05vw,15px)}
 .sq .bar{position:absolute;left:0;bottom:0;height:4px;background:#5a9b78;border-radius:0 2px 0 0}
 .sq.hit{border-color:var(--dab2)}.sq.hit::before{content:"";position:absolute;z-index:-1;inset:3%;border-radius:48% 52% 50% 50%/52% 48% 52% 48%;background:radial-gradient(circle at 42% 40%,var(--dab) 55%,var(--dab2) 100%)}
 .sq.hit small{color:#4a1428}.sq.new::before{animation:dab .5s cubic-bezier(.2,1.5,.4,1)}@keyframes dab{from{transform:scale(0)}}
@@ -59,7 +60,7 @@ input{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper)
 .who{background:none;border:0;padding:0;text-align:left;min-width:0;min-height:44px;flex:1}
 .row{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
 dialog{border:0;border-radius:14px;background:var(--paper);color:var(--ink);padding:18px;width:min(440px,calc(100vw - 24px));max-height:88dvh;overflow:auto}dialog::backdrop{background:#04100acc}
-dialog .grid{margin:0 -8px}dialog .sq b{font-size:clamp(11px,3.3vw,16px)}dialog h3{margin:0 0 6px;font-size:25px;line-height:1.1;font-weight:800;overflow-wrap:anywhere}dialog .btn{width:100%;margin-top:14px}dialog p{font-size:18px}
+dialog .grid{margin:0 -8px}dialog .sq b{font-size:clamp(11px,3.3vw,16px)}dialog .sq b.lw{font-size:clamp(9.5px,2.75vw,15px)}dialog h3{margin:0 0 6px;font-size:25px;line-height:1.1;font-weight:800;overflow-wrap:anywhere}dialog .btn{width:100%;margin-top:14px}dialog p{font-size:18px}
 dialog h4{margin:18px 0 4px;font-size:20px;font-weight:800}dialog ul{margin:0;padding-left:20px;font-size:18px}dialog li{margin:0 0 5px}
 table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border-bottom:1px solid var(--rule)}td:last-child{text-align:right;font-weight:800;white-space:nowrap;padding-left:12px}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-160%);background:var(--gold);color:var(--ink);font-weight:800;font-size:21px;border-radius:12px;padding:12px 20px;transition:transform .3s;width:max-content;max-width:calc(100vw - 24px);text-align:center;visibility:hidden}
@@ -173,7 +174,7 @@ function squares(me, dfs, old, tappable = true) {
   return me.ids.map((id, i) => { const [st, v] = me.sq[i], d = dfs[id], tag = tappable ? "button" : "div";
     if (id === "FREE") return `<${tag} class="sq hit free ${won.has(i) ? "won" : ""}" data-i="${i}"><b>FREE</b></${tag}>`;
     const label = st === "hit" ? "filled" : st === "dead" ? "missed" : "still open";
-    return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}${me.star === id ? ", your star square" : ""}"` : ""}>${me.star === id ? STAR : ""}<b>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
+    return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}${me.star === id ? ", your star square" : ""}"` : ""}>${me.star === id ? STAR : ""}<b${/\S{10}/.test(d.t) ? ' class="lw"' : ""}>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
 }
 function show(r) {
   const old = cur?.me, i = r.info, me = r.me; cur = r;
@@ -193,7 +194,7 @@ function show(r) {
   $("next").innerHTML = nx.map(([c, ps]) => { const d = defs[me.ids[c]]; return `<li><div><b>${esc(d.t)}</b><small>${esc(d.s)} · completes ${esc(ps.map((p) => p.name.toLowerCase().replace(" x", " X")).join(", "))}</small></div><span class="r">+${sum(ps)}</span></li>`; }).join("");
   $("board").innerHTML = r.board.map((b, n) => `<li class="${b.name === me.name ? "me" : ""}"><span class="rk">${b.rank}</span><button class="who" data-n="${n}"><b>${esc(b.name)}</b><small>${b.hits} squares${pats(b.pats)}${b.star ? ", star" : ""}</small></button><span class="r">${b.score}</span></li>`).join("");
   $("feedw").hidden = !r.feed.length;
-  $("feed").innerHTML = r.feed.map((f, n) => `<li class="${f.k}"><div><b>${f.k === "hit" ? "" : esc(f.who[0]) + ": "}${esc(f.t)}</b><small>${esc(f.s)}${f.k === "hit" ? ` · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}` : ""}</small></div><div class="rx">${EMOJI.map((e) => { const [c, m] = f.r[e] || [0, false]; return `<button data-n="${n}" data-e="${e}" aria-pressed="${m}" aria-label="React ${e}${c ? `, ${c}` : ""}">${e}${c ? " " + c : ""}</button>`; }).join("")}</div></li>`).join("");
+  $("feed").innerHTML = r.feed.map((f, n) => `<li class="${f.k}"><div><b>${f.k === "hit" ? "" : esc(f.who[0]) + ": "}${esc(f.t)}</b><small>${esc(f.s)}${f.k === "hit" ? ` · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}` : ""}</small></div>${f.k === "hit" ? "" : `<div class="rx">${EMOJI.map((e) => { const [c, m] = f.r[e] || [0, false]; return `<button data-n="${n}" data-e="${e}" aria-pressed="${m}" aria-label="React ${e}${c ? `, ${c}` : ""}">${e}${c ? " " + c : ""}</button>`; }).join("")}</div>`}</li>`).join("");
   const sig = r.chat.map((m) => m.id).join(); if (sig !== $("chat").dataset.sig) { $("chat").dataset.sig = sig; $("chat").innerHTML = r.chat.map((m) => `<li><b>${esc(m.name)}</b> ${esc(m.body)}<time>${esc(new Date(m.at).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }))}</time></li>`).join("") || `<li class="dim">Nobody has said anything yet.</li>`; $("chat").scrollTop = 1e6; }
   if (old) { const was = new Set(old.pats.filter((p) => p.done).map((p) => p.id)), now = me.pats.filter((p) => p.done && !was.has(p.id)).sort((a, b) => PT[b.id].pts - PT[a.id].pts);
     if (now.length) { toast(`Bingo! ${now.map((p) => PT[p.id].name).join(" + ")}, +${now.reduce((s, p) => s + PT[p.id].pts, 0)}`); navigator.vibrate?.([80, 60, 160]); } }
