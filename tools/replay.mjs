@@ -14,9 +14,12 @@ export function memStore() {
 }
 // Cut a finished summary down to what ESPN would have shown at time t.
 export function at(full, t) {
-  const s = structuredClone(full), all = full.drives.previous.flatMap((d) => d.plays), seen = all.filter((p) => Date.parse(p.wallclock) <= t), last = seen[seen.length - 1], done = seen.length === all.length;
+  const s = structuredClone(full);
+  // Some finished games carry mis-stamped plays: never let time run backwards.
+  let mx = 0; for (const p of full.drives.previous.flatMap((d) => d.plays)) { mx = Math.max(mx, Date.parse(p.wallclock) || 0); p.wallclock = new Date(mx).toISOString(); }
+  const all = full.drives.previous.flatMap((d) => d.plays), seen = all.filter((p) => Date.parse(p.wallclock) <= t), last = seen[seen.length - 1], done = seen.length === all.length;
   s.drives = { previous: [] };
-  for (const d of full.drives.previous) { const pl = d.plays.filter((p) => Date.parse(p.wallclock) <= t); if (!pl.length) continue; if (pl.length === d.plays.length) s.drives.previous.push({ ...d }); else s.drives.current = { ...d, plays: pl, result: undefined }; }
+  for (const d of full.drives.previous) { const pl = d.plays.filter((p) => Date.parse(p.wallclock) <= t); if (!pl.length) continue; if (pl.length === d.plays.length) s.drives.previous.push({ ...d }); else { if (s.drives.current) s.drives.previous.push(s.drives.current); s.drives.current = { ...d, plays: pl, result: undefined }; } }
   const c = s.header.competitions[0]; for (const x of c.competitors) x.score = String(last ? (x.homeAway === "home" ? last.homeScore : last.awayScore) : 0);
   if (!done) c.status = !last ? { type: { state: "pre", completed: false, name: "STATUS_SCHEDULED" } } : { period: last.period.number, displayClock: last.clock.displayValue, type: { state: "in", completed: false, name: last.type.text === "End of Half" ? "STATUS_HALFTIME" : last.type.text === "End Period" ? "STATUS_END_PERIOD" : "STATUS_IN_PROGRESS" } };
   // Approximate live box score: scale totals by share of the game played.
