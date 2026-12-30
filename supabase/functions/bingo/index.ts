@@ -19,11 +19,8 @@ const store = {
     ok(await db.from("cards").upsert({ game_id: game, person_id: p.id, squares, joined_at: at }, { onConflict: "game_id,person_id", ignoreDuplicates: true }));
   },
 };
-const espn = async (path: string) => {
-  const r = await fetch("https://site.api.espn.com/apis/site/v2/sports/football/" + path, { signal: AbortSignal.timeout(9000) });
-  if (!r.ok) throw new Error("ESPN " + r.status);
-  return r.json();
-};
+// ESPN refuses requests from edge function servers, so the database fetches for us (see espn_get).
+const espn = async (path: string) => JSON.parse(ok(await db.rpc("espn_get", { path })) as string);
 const svc = makeService({ store, espn });
 
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json" };
