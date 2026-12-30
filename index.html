@@ -76,9 +76,12 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
 .recap{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;margin:0 0 10px}.recap h2{margin:0 0 6px;font-size:27px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.recap p{margin:0 0 5px;font-size:18px}.recap .btn{width:100%;margin-top:8px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:14px 0 0;font-size:19px;line-height:1.2}.facts dt{color:#59605a}.facts dd{margin:0;font-weight:700;text-align:right}.facts .pbar{grid-column:1/-1;height:10px;border-radius:5px;background:#e2dfd0;overflow:hidden}.pbar i{display:block;height:100%;background:#5a9b78}.pbar.hit i{background:var(--dab2)}.pbar.dead i{background:#a5a292}
 .say{display:flex;gap:8px}.say input{height:48px;font-size:18px;min-width:0}.say .btn{flex:none}
-.chat{list-style:none;margin:0 0 10px;padding:0;max-height:260px;overflow:auto}.chat li{padding:4px 2px;overflow-wrap:anywhere}.chat b{color:var(--gold);font-weight:700}.chat time{color:var(--dim);font-size:14px;margin-left:6px}
-#feed li{flex-direction:column;gap:4px;align-items:stretch}.bingo b{color:var(--gold)}
-.rx{display:flex;gap:6px}.rx button{background:none;border:1px solid var(--line);border-radius:20px;min-height:44px;min-width:50px;padding:0 10px;font-size:17px;font-weight:700}.rx button[aria-pressed=true]{background:var(--turf2);border-color:var(--gold)}
+.chat{list-style:none;margin:8px 0 0;padding:0}.chat li{padding:4px 2px;overflow-wrap:anywhere}.chat b{color:var(--gold);font-weight:700}.chat time{color:var(--dim);font-size:14px;margin-left:6px}
+.fold{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:-10px 0 -8px;padding:0;background:none;border:0;font:inherit;text-align:left}.fold span{color:var(--gold);font-size:17px}
+.fold::after{content:"";width:9px;height:9px;margin:-5px 6px 0 auto;border:solid var(--dim);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}.fold[aria-expanded=true]::after{margin-top:5px;transform:rotate(-135deg)}
+.more{display:block;padding:12px 2px;margin:0;font-size:17px}.more[hidden]{display:none}
+#feed li{flex-wrap:wrap;gap:4px 10px;align-items:center}#feed li>b{flex:1 0 100%}#feed small{flex:1;min-width:90px}.bingo b{color:var(--gold)}
+.rx{display:flex;gap:6px}.rx button{background:none;border:1px solid var(--line);border-radius:20px;min-height:40px;min-width:46px;padding:0 8px;font-size:17px;font-weight:700}.rx button[aria-pressed=true]{background:var(--turf2);border-color:var(--gold)}
 .seg{display:flex;gap:6px;margin:8px 0 10px}.seg button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--rule);background:none;font-weight:700}.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{border-color:var(--rule)}dialog .list small,dialog .rk{color:#59605a}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -107,9 +110,10 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
     <div class="key"><span id="tally"></span><span id="fresh"></span></div>
     <div id="nextw"><h2>One square away</h2><ul class="list" id="next"></ul></div>
     <h2>Standings</h2><ul class="list" id="board"></ul>
-    <h2>Trash talk</h2><ul class="chat" id="chat"></ul>
-    <form class="say" id="say"><input id="msg" maxlength="140" aria-label="Message" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="btn">Send</button></form>
-    <div id="feedw"><h2>Just happened</h2><ul class="list" id="feed"></ul></div>
+    <h2><button class="fold" data-fold="chat" aria-controls="chatb">Trash talk<span></span></button></h2>
+    <div id="chatb"><form class="say" id="say"><input id="msg" maxlength="140" aria-label="Message" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="btn">Send</button></form><ul class="chat" id="chat"></ul><button class="link more" data-more="chat" hidden></button></div>
+    <div id="feedw"><h2><button class="fold" data-fold="feed" aria-controls="feedb">Just happened<span></span></button></h2>
+    <div id="feedb"><ul class="list" id="feed"></ul><button class="link more" data-more="feed" hidden></button></div></div>
     <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="alerts">Turn on alerts</button><button class="ghost" data-overall>Overall standings</button><button class="ghost" id="rules" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button><button class="ghost" id="leave">Other games</button></div>
   </section>
 </main>
@@ -193,7 +197,7 @@ async function join(id) {
   try { const r = await api({ action: "join", game: id, first: n.first, last: n.last, as: n.as }); if (r.full) learn(r.full); $("pick").value = $("first").value = $("last").value = ""; enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
 }
 function enter(r) {
-  game = r.game; if (r.as && r.as !== name) { if (name.startsWith("#")) mem.set("mine", ""); name = r.as; } mem.set("name", name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
+  game = r.game; if (r.as && r.as !== name) { if (name.startsWith("#")) mem.set("mine", ""); name = r.as; } mem.set("name", name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null; more.chat = more.feed = false;
   history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan(); alertLabel();
 }
 
@@ -218,6 +222,36 @@ function squares(me, dfs, old, tappable = true) {
     const label = st === "hit" ? "filled" : st === "dead" ? "missed" : "still open";
     return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}"` : ""}><b${/\S{10}/.test(d.t) ? ' class="lw"' : /\S{9}/.test(d.t) ? ' class="mw"' : ""}>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
 }
+// Trash talk and Just happened: newest first, short until you ask for more, and each can be folded away.
+const SHORT = { chat: 5, feed: 4 }, more = { chat: false, feed: false };
+const folded = (k) => mem.get("fold." + k) === "1", ids = (k) => cur[k].map((x) => String(k === "chat" ? x.id : x.ref));
+const markSeen = (k) => mem.set("seen." + k, JSON.stringify([game, ...ids(k)]));
+function frame(k, total) {
+  const shut = folded(k), h = document.querySelector(`[data-fold=${k}]`), m = document.querySelector(`[data-more=${k}]`); let n = 0;
+  if (shut) {
+    let seen = []; try { seen = JSON.parse(mem.get("seen." + k)) || []; } catch {}
+    // Chat ids only go up, so anything above the last one seen is new. Your own messages don't count.
+    const top = seen[0] === game ? Math.max(0, ...seen.slice(1).map(Number)) : 0;
+    n = cur[k].filter((x) => (k === "chat" ? x.id > top && x.name !== cur.me.name : seen[0] !== game || !seen.includes(x.ref))).length;
+  } else markSeen(k);
+  h.setAttribute("aria-expanded", !shut); h.querySelector("span").textContent = n ? `(${n} new)` : ""; $(k + "b").hidden = shut;
+  m.hidden = total <= SHORT[k]; m.textContent = more[k] ? "Show less" : `Show ${total - SHORT[k]} more`;
+  return more[k] ? total : SHORT[k];
+}
+function drawChat() {
+  const all = [...cur.chat].reverse(), n = frame("chat", all.length);
+  $("chat").innerHTML = all.slice(0, n).map((m) => `<li><b>${esc(m.name)}</b> ${esc(m.body)}<time>${esc(new Date(m.at).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }))}</time></li>`).join("") || `<li class="dim">Nobody has said anything yet.</li>`;
+}
+function drawFeed() {
+  $("feedw").hidden = !cur.feed.length; const n = frame("feed", cur.feed.length);
+  $("feed").innerHTML = cur.feed.slice(0, n).map((f, n) => `<li class="${f.k}"><b>${f.k === "hit" ? "" : esc(f.who[0]) + ": "}${esc(f.t)}</b><small>${esc(f.s)}${f.k === "hit" ? ` · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}` : ""}</small>${f.k === "hit" ? "" : `<div class="rx">${EMOJI.map((e) => { const [c, m] = f.r[e] || [0, false]; return `<button data-n="${n}" data-e="${e}" aria-pressed="${m}" aria-label="React ${e}${c ? `, ${c}` : ""}">${e}${c ? " " + c : ""}</button>`; }).join("")}</div>`}</li>`).join("");
+}
+const redraw = { chat: drawChat, feed: drawFeed };
+$("play").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fold]"), m = e.target.closest("[data-more]");
+  if (f) { const k = f.dataset.fold, shut = !folded(k); if (shut) { markSeen(k); more[k] = false; } mem.set("fold." + k, shut ? "1" : ""); redraw[k](); }
+  if (m) { const k = m.dataset.more; more[k] = !more[k]; redraw[k](); if (!more[k]) { const h = document.querySelector(`[data-fold=${k}]`); if (h.getBoundingClientRect().top < 0) h.scrollIntoView(); } }
+});
 // Pop-ups wait their turn, so two bingos on one play both get seen.
 let calls = [], ct = 0;
 function announce(m) { calls.push(m); if (!ct) nextCall(); }
@@ -252,9 +286,7 @@ function show(r) {
   $("nextw").hidden = !nx.length;
   $("next").innerHTML = nx.map(([c, ps]) => { const d = defs[me.ids[c]]; return `<li><div><b>${esc(d.t)}</b><small>${esc(d.s)} · completes ${esc(ps.map((p) => p.name.toLowerCase().replace(" x", " X")).join(", "))}</small></div><span class="r">+${sum(ps)}</span></li>`; }).join("");
   $("board").innerHTML = r.board.map((b, n) => `<li class="${b.name === me.name ? "me" : ""}"><span class="rk">${b.rank}</span><button class="who" data-n="${n}"><b>${esc(b.name)}</b><small>${b.hits} squares${pats(b.pats)}</small></button><span class="r">${b.score}</span></li>`).join("");
-  $("feedw").hidden = !r.feed.length;
-  $("feed").innerHTML = r.feed.map((f, n) => `<li class="${f.k}"><div><b>${f.k === "hit" ? "" : esc(f.who[0]) + ": "}${esc(f.t)}</b><small>${esc(f.s)}${f.k === "hit" ? ` · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}` : ""}</small></div>${f.k === "hit" ? "" : `<div class="rx">${EMOJI.map((e) => { const [c, m] = f.r[e] || [0, false]; return `<button data-n="${n}" data-e="${e}" aria-pressed="${m}" aria-label="React ${e}${c ? `, ${c}` : ""}">${e}${c ? " " + c : ""}</button>`; }).join("")}</div>`}</li>`).join("");
-  const sig = r.chat.map((m) => m.id).join(); if (sig !== $("chat").dataset.sig) { $("chat").dataset.sig = sig; $("chat").innerHTML = r.chat.map((m) => `<li><b>${esc(m.name)}</b> ${esc(m.body)}<time>${esc(new Date(m.at).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }))}</time></li>`).join("") || `<li class="dim">Nobody has said anything yet.</li>`; $("chat").scrollTop = 1e6; }
+  drawChat(); drawFeed();
   if (old) { const was = new Set(old.pats.filter((p) => p.done).map((p) => p.id)), now = me.pats.filter((p) => p.done && !was.has(p.id)).sort((a, b) => PT[b.id].pts - PT[a.id].pts);
     if (now.length) { announce(`Bingo! ${now.map((p) => PT[p.id].name).join(" + ")}, +${now.reduce((s, p) => s + PT[p.id].pts, 0)}`); navigator.vibrate?.([80, 60, 160]); }
     for (const t of newKinds(oldBoard, r.board, me.name)) announce(t); }
