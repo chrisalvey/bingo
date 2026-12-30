@@ -24,7 +24,7 @@ for (clock.t = kick; clock.t <= end + 15 * 6e4; clock.t += 30e3) {
       let q = await svc.swap(id, "Chris Tester", o1); assert.equal(q.me.score, m.me.score, "swapping never changes the score"); assert.equal(q.me.sq[q.me.ids.indexOf(q.swappedIn)][0], "open");
       q = await svc.swap(id, "Chris Tester", o2); assert.equal(q.me.swaps, 0); await no(svc.swap(id, "Chris Tester", o3), /all your swaps/); swapped = [!!hit, !!dead]; } reacted = true;
     r = await svc.join(id, "Late", "Tester"); const o = r.me.ids.find((x) => x !== "FREE"); assert.equal(r.me.swaps, 3); assert.equal((await svc.swap(id, "Late Tester", o)).me.swaps, 2); late = true; const w = await svc.overall("week"); assert.equal(w.live, 1); assert.ok(w.list.every((p) => p.wins === 0)); }
-  if (!missed && clock.t > kick + 100 * 6e4) { const m = await svc.state(id, "Sam Tester", true), x = m.me.ids.find((_, i) => m.me.sq[i][0] === "dead"); if (x) { await no(svc.swap(id, "Sam Tester", x), /already decided/); missed = true; } }
+  if (!missed && clock.t > kick + 100 * 6e4) { const m = await svc.state(id, "Sam Tester", true), x = m.me.ids.find((_, i) => m.me.sq[i][0] === "dead"); if (x && m.info.state === "in") { await no(svc.swap(id, "Sam Tester", x), /already decided/); missed = true; } }
   for (const f of (await svc.state(id, "Sam Tester")).feed) kinds[f.k] = 1;
 }
 r = await svc.state(id, "Chris Tester", true); assert.ok(late && r.recap); assert.equal((await svc.state(id, "Sam Tester")).me.swaps, 0, "no swaps after the game"); await no(svc.swap(id, "Sam Tester", (await svc.state(id, "Sam Tester", true)).me.ids[0]), /over/);
