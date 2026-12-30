@@ -1,6 +1,6 @@
 // Game flow: list games, join, refresh from ESPN, build replies for the phone app.
 // The database (store) and the network (espn) are passed in, so this runs in tests too.
-import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, SWAPS, PATTERNS } from "./engine.js";
+import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, liveChance, hopeful, SWAPS, PATTERNS } from "./engine.js";
 import { okEndpoint } from "./push.js";
 import { keyOf, fullName, tidy, displays, closest } from "./names.js";
 
@@ -229,7 +229,9 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const old = row.props.find((x) => x.id === sq); if (!old || !card.squares.includes(sq)) throw new Oops("That square isn't on your card any more.");
     if (old.st !== "open") throw new Oops("That square is already decided.");
     const on = new Set(card.squares), grp = {}; for (const p of row.props) if (on.has(p.id) && p.id !== sq) grp[p.grp] = (grp[p.grp] || 0) + 1;
-    const pool = row.props.filter((p) => p.st === "open" && !on.has(p.id) && p.grp !== old.grp && (grp[p.grp] || 0) < 2).sort((a, b) => Math.abs(a.p - old.p) - Math.abs(b.p - old.p)).slice(0, 25);
+    const all = row.props.filter((p) => p.st === "open" && !on.has(p.id) && p.grp !== old.grp && (grp[p.grp] || 0) < 2), good = all.filter((p) => hopeful(p, row.info));
+    // Skip squares with almost no chance left. In the last minutes that can be all of them, so then offer the likeliest.
+    const pool = good.length >= 5 ? good.sort((a, b) => Math.abs(a.p - old.p) - Math.abs(b.p - old.p)).slice(0, 25) : all.sort((a, b) => liveChance(b, row.info) - liveChance(a, row.info)).slice(0, 10);
     if (!pool.length) throw new Oops("There's nothing left to swap in.");
     const fresh = pool[Math.floor(rnd() * pool.length)].id, used = card.swaps || 0;
     if (!(await store.swapCard(card.id, used, { squares: card.squares.map((s) => (s === sq ? fresh : s)), swaps: used + 1 }))) throw new Oops("That didn't go through. Try again.");
