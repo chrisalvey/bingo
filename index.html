@@ -62,6 +62,7 @@ input{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper)
 .row{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
 dialog{border:0;border-radius:14px;background:var(--paper);color:var(--ink);padding:18px;width:min(440px,calc(100vw - 24px));max-height:88dvh;overflow:auto}dialog::backdrop{background:#04100acc}
 dialog .grid{margin:0 -8px}dialog .sq b{font-size:clamp(11px,3.3vw,16px)}dialog .sq b.lw{font-size:clamp(9.5px,2.75vw,15px)}dialog h3{margin:0 0 6px;font-size:25px;line-height:1.1;font-weight:800;overflow-wrap:anywhere}dialog .btn{width:100%;margin-top:14px}dialog p{font-size:18px}
+dialog details{border-bottom:1px solid var(--rule)}dialog summary{padding:12px 0;font-size:19px;font-weight:700;line-height:1.2;cursor:pointer}dialog details p{margin:0 0 12px}
 dialog h4{margin:18px 0 4px;font-size:20px;font-weight:800}dialog ul{margin:0;padding-left:20px;font-size:18px}dialog li{margin:0 0 5px}
 table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border-bottom:1px solid var(--rule)}td:last-child{text-align:right;font-weight:800;white-space:nowrap;padding-left:12px}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-160%);background:var(--gold);color:var(--ink);font-weight:800;font-size:21px;border-radius:12px;padding:12px 20px;transition:transform .3s;width:max-content;max-width:calc(100vw - 24px);text-align:center;visibility:hidden}
@@ -89,7 +90,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
     <div><label for="last">Last name</label><input id="last" maxlength="30" autocomplete="family-name" autocapitalize="words" enterkeyhint="done"></div></div>
     <p class="dim" style="margin:8px 0 0;font-size:16px">Other players see your first name and last initial.</p>
     <div id="herr" class="err" role="alert" hidden></div>
-    <div class="row" style="margin-top:12px"><button class="ghost" data-overall>Overall standings</button></div>
+    <div class="row" style="margin-top:12px"><button class="ghost" data-overall>Overall standings</button><button class="ghost" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button></div>
     <div id="games"><p class="dim" style="margin-top:20px">Loading games…</p></div>
   </section>
   <section id="play" hidden>
@@ -104,7 +105,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
     <h2>Trash talk</h2><ul class="chat" id="chat"></ul>
     <form class="say" id="say"><input id="msg" maxlength="140" aria-label="Message" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="btn">Send</button></form>
     <div id="feedw"><h2>Just happened</h2><ul class="list" id="feed"></ul></div>
-    <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="alerts">Turn on alerts</button><button class="ghost" data-overall>Overall standings</button><button class="ghost" id="rules">How to play</button><button class="ghost" id="leave">Other games</button></div>
+    <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="alerts">Turn on alerts</button><button class="ghost" data-overall>Overall standings</button><button class="ghost" id="rules" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button><button class="ghost" id="leave">Other games</button></div>
   </section>
 </main>
 <dialog id="dlg"><div id="dbody"></div><button class="btn" id="dclose">Close</button></dialog>
@@ -259,7 +260,7 @@ async function overall(scope) {
   try { const r = await api({ action: "overall", scope }); h = r.list.length ? `<ul class="list">${r.list.map((p) => `<li><span class="rk">${p.rank}</span><div><b>${esc(p.name)}</b><small>${p.games} ${p.games === 1 ? "game" : "games"}, ${p.wins} ${p.wins === 1 ? "win" : "wins"}, best ${p.best}</small></div><span class="r">${p.score}</span></li>`).join("")}</ul><p style="margin-top:12px">Every game you play adds to your total.${r.live ? " Includes games still being played." : ""}${scope === "week" ? " Weeks run Tuesday through Monday." : ""}</p>` : `<p>No scores yet. They show up once a game kicks off.</p>`; } catch (x) { h = `<p>${esc(x.message)}</p>`; }
   if (my === overall.n && $("dlg").open && $("dbody").querySelector(".seg")) open(seg + h);
 }
-document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); });
+document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); else if (e.target.closest("[data-rules]")) rules(); else if (e.target.closest("[data-faq]")) faq(); });
 
 /* ---- phone alerts ---- */
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -282,7 +283,7 @@ $("alerts").onclick = async () => {
 };
 
 /* ---- dialogs and buttons ---- */
-function open(html) { $("dbody").innerHTML = html; if (!$("dlg").open) $("dlg").showModal(); }
+function open(html) { $("dbody").innerHTML = html; if (!$("dlg").open) $("dlg").showModal(); $("dlg").scrollTop = 0; }
 $("dclose").onclick = () => $("dlg").close(); $("dlg").onclick = (e) => { if (e.target === $("dlg")) $("dlg").close(); };
 $("grid").onclick = (e) => { const b = e.target.closest(".sq"); if (!b) return; const i = +b.dataset.i, id = cur.me.ids[i], [st, v] = cur.me.sq[i], d = defs[id];
   if (id === "FREE") return open("<h3>Free square</h3><p>Yours from the start.</p>");
@@ -293,7 +294,38 @@ $("dbody").onclick = async (e) => { const s = e.target.closest("[data-scope]"); 
 $("board").onclick = async (e) => { const b = e.target.closest(".who"); if (!b) return; const n = cur.board[+b.dataset.n].name;
   open(`<h3>${esc(n)}</h3><p>Loading card…</p>`);
   try { const r = await api({ action: "view", game, who: n }); if ($("dlg").open) open(`<h3>${esc(n)}, ${r.me.score} pts</h3><div class="grid">${squares(r.me, r.defs, null, false)}</div>`); } catch (x) { open(`<h3>${esc(n)}</h3><p>${esc(x.message)}</p>`); } };
-$("rules").onclick = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
+const FAQ = [
+  ["Getting started", [
+    ["Do I need an account or password?", "No. Enter your first and last name, pick a game, and you get a card. Use the same name every time."],
+    ["Who can see my name?", "Other players see your first name and last initial, like Pat B. If two people would look the same, a few more letters show."],
+    ["Can I play more than one game?", "Yes, as many as you like, even at the same time. You get one card per game. Tap Other games to switch."],
+    ["Can I join after kickoff?", "Yes. You only get props that are still undecided, so a late card starts at zero. You can't join once the game is over or too few props are left."],
+    ["I got a new phone. Where's my card?", "Enter the same first and last name and tap Yes when it asks if that's you. Everything will be there."]]],
+  ["Your card", [
+    ["Do I need to mark my own squares?", "No. Squares fill on their own from the live play-by-play, even when the app is closed."],
+    ["Why is my card different from everyone else's?", "Every card is dealt at random. Each one gets a similar mix of likely, medium and long-shot squares."],
+    ["What is the star square?", "One square you pick for bonus points, from 4 to 25. The less likely it is, the more it pays. You can change it until kickoff, or for 5 minutes if you join late."],
+    ["Can I trade a square I don't like?", "Once per game, before kickoff (or within 5 minutes if you join late). Tap the square and choose Swap. You get a random square about as likely, and you can't undo it."],
+    ["Why did a square on my card change?", "If an NFL player is ruled out before kickoff, their squares are swapped for similar ones. This doesn't use up your swap."],
+    ["My player isn't playing. What happens?", "After kickoff, those squares stay on your card and will be missed. College games may not list injuries, so it's more likely there."]]],
+  ["During the game", [
+    ["The play happened. Why hasn't my square filled?", "The app checks for new plays about every 20 seconds, and the live feed can run behind. Give it a minute or two. Some stats, like yards and catches, can take a little longer."],
+    ["Why did my square fill before I saw the play?", "Streaming can run behind the live feed. If you hate spoilers, turn off alerts and check your card at commercials."],
+    ["Why did a filled square open back up?", "A play was overturned or a stat was corrected. Your card always follows the latest official numbers."],
+    ["Does overtime count?", "Yes for Any time and 2nd half squares. No for Q4 squares."],
+    ["What counts as a flag?", "Penalties that are accepted. Declined penalties don't count."]]],
+  ["Scoring", [
+    ["Does the game end at the first bingo?", "No. Keep playing until the final whistle. Most points wins."],
+    ["Can one square count for more than one pattern?", "Yes. A corner can help a row, a column, a diagonal and four corners all at once."],
+    ["Has anyone ever filled a whole card?", "It's possible, but expect it about once in every thousand cards."],
+    ["What happens in a tie?", "You share the place, and you both get credit for the win."],
+    ["How do the overall standings work?", "They add up your points from every game, so playing more games helps. Weeks run Tuesday through Monday. A win only counts when at least two people played."]]],
+  ["Alerts", [
+    ["What will I get alerts for?", "Bingos, being one square away from a diagonal or bigger (or your first line), and your final result. They cover every game you have a card for."],
+    ["How do I get alerts on an iPhone?", "Open this page in Safari, tap Share, then Add to Home Screen. Open Bingo from the new icon, enter the same name, pick your game and tap Turn on alerts."]]],
+];
+const faq = () => open(`<h3>FAQ</h3>${FAQ.map(([t, qs]) => `<h4>${t}</h4>${qs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}`).join("")}`);
+const rules = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
   open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr><tr><td>Your star square, if it fills</td><td>+4 to 25</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
 <h4>Star and swap</h4><p>Before kickoff, tap a square to make it your star. The less likely it is, the more it pays. You can change your star until kickoff. You can also swap one square per game for a random one. If you join late, you get 5 minutes to do both.</p>
 <h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same first and last name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
