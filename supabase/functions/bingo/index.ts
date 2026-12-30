@@ -13,13 +13,13 @@ const store = {
   claim: async (id: string, before: string, at: string) => (ok(await db.from("games").update({ claimed_at: at }).eq("id", id).lte("claimed_at", before).select("id")) as unknown[]).length > 0,
   // Only games somebody has a card for.
   active: async (until: string) => ok(await db.from("games").select("*,cards!inner(id)").eq("final", false).lte("kickoff", until)),
-  cards: async (id: string) => (ok(await db.from("cards").select("id,person_id,squares,joined_at,star,swapped,notified,people(name_key)").eq("game_id", id)) as any[]).map((c) => ({ id: c.id, person_id: c.person_id, squares: c.squares, joined_at: c.joined_at, star: c.star, swapped: c.swapped, notified: c.notified, key: c.people.name_key })),
+  cards: async (id: string) => (ok(await db.from("cards").select("id,person_id,squares,joined_at,swaps,notified,people(name_key)").eq("game_id", id)) as any[]).map((c) => ({ id: c.id, person_id: c.person_id, squares: c.squares, joined_at: c.joined_at, swaps: c.swaps, notified: c.notified, key: c.people.name_key })),
   setCard: async (id: number, patch: Record<string, unknown>) => ok(await db.from("cards").update(patch).eq("id", id)),
   played: async (key: string) => {
     const p = ok(await db.from("people").select("cards(joined_at,games(info))").eq("name_key", key).order("joined_at", { referencedTable: "cards", ascending: false }).maybeSingle()) as any;
     const i = p?.cards[0]?.games?.info; return { games: p?.cards.length || 0, recent: i ? `${i.away.abbr} at ${i.home.abbr}` : null };
   },
-  swapCard: async (id: number, patch: Record<string, unknown>) => (ok(await db.from("cards").update(patch).eq("id", id).eq("swapped", false).select("id")) as unknown[]).length > 0,
+  swapCard: async (id: number, used: number, patch: Record<string, unknown>) => (ok(await db.from("cards").update(patch).eq("id", id).eq("swaps", used).select("id")) as unknown[]).length > 0,
   messages: async (id: string) => (ok(await db.from("messages").select("id,body,created_at,people(name_key)").eq("game_id", id).order("id", { ascending: false }).limit(30)) as any[]).reverse().map((m) => ({ id: m.id, key: m.people.name_key, body: m.body, at: Date.parse(m.created_at) })),
   say: async (id: string, person: string, body: string, at: string) => ok(await db.from("messages").insert({ game_id: id, person_id: person, body, created_at: at })),
   reactions: async (id: string) => (ok(await db.from("reactions").select("ref,emoji,people(name_key)").eq("game_id", id).order("created_at", { ascending: false }).limit(500)) as any[]).map((r) => ({ ref: r.ref, emoji: r.emoji, key: r.people.name_key })),
@@ -63,7 +63,6 @@ Deno.serve(async (req) => {
       case "join": return send(await svc.join(b.game, b.first, b.last));
       case "state": return send(await svc.state(b.game, b.name, !!b.full));
       case "view": return send(await svc.view(b.game, b.who));
-      case "star": return send(await svc.star(b.game, b.name, b.square));
       case "swap": return send(await svc.swap(b.game, b.name, b.square));
       case "say": return send(await svc.say(b.game, b.name, b.body));
       case "react": return send(await svc.react(b.game, b.name, b.ref, b.emoji));

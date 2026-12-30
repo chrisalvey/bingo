@@ -357,8 +357,8 @@ export const PATTERNS = [
   { type: "full", id: "full", name: "Full card", pts: 100, cells: Array.from({ length: 25 }, (_, i) => i) },
 ];
 export const FIRST_BONUS = 3;
-// Star square bonus: the less likely the square, the more it pays.
-export const starPts = (p) => Math.min(25, Math.max(4, Math.round(4 / p.p)));
+// Swaps each player gets per game.
+export const SWAPS = 3;
 
 // cards: [{key, name, squares:[id], joined_at}] -> same order, with score and patterns.
 export function scoreCards(cards, props) {
@@ -377,7 +377,6 @@ export function scoreCards(cards, props) {
   for (const c of out) {
     c.firsts = [...new Set(c.pats.filter((p) => p.done && p.at === first[p.type]).map((p) => p.type))];
     c.score = c.hits + c.pats.filter((p) => p.done).reduce((s, p) => s + p.pts, 0) + c.firsts.length * FIRST_BONUS;
-    const s = by.get(c.star); c.starHit = s?.st === "hit"; if (c.starHit) c.score += starPts(s);
   }
   return out;
 }

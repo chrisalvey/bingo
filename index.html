@@ -67,13 +67,10 @@ dialog h4{margin:18px 0 4px;font-size:20px;font-weight:800}dialog ul{margin:0;pa
 table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border-bottom:1px solid var(--rule)}td:last-child{text-align:right;font-weight:800;white-space:nowrap;padding-left:12px}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-160%);background:var(--gold);color:var(--ink);font-weight:800;font-size:21px;border-radius:12px;padding:12px 20px;transition:transform .3s;width:max-content;max-width:calc(100vw - 24px);text-align:center;visibility:hidden}
 #toast.on{transform:translate(-50%,0);visibility:visible}
-/* star, chat, reactions, recap */
-.star,.bon{position:absolute;top:0;right:0;font-weight:700;font-size:11.5px;line-height:14px;padding:0 4px}.bon{color:#59605a}
-.star{border-radius:0 5px 0 8px;background:var(--gold);display:flex;align-items:center;gap:1px}.star svg{width:10px;height:10px}.sq.tagged{padding-top:13px}
-.sq.dead .star{opacity:.5}
+/* chat, reactions, recap */
 .tip{background:var(--gold);color:var(--ink);border-radius:10px;padding:9px 14px;margin:0 0 8px;font-weight:600;line-height:1.25}
 @media(max-width:359px){#grid .sq{aspect-ratio:1/1.32}#grid .sq b{font-size:11.5px}#grid .sq b.lw{font-size:10px}#grid .sq b.mw{font-size:10.5px}#grid .sq small{font-size:10px}}
-#btog{font-size:15px;padding:12px 4px;margin:-8px 0 -2px}#bnote{margin:0 4px 8px;font-size:16px;line-height:1.3}
+#left{font-size:15px;padding:12px 4px;margin:-8px 0 -2px}
 .link{background:none;border:0;padding:10px 0;margin:-10px 0;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .recap{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;margin:0 0 10px}.recap h2{margin:0 0 6px;font-size:27px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.recap p{margin:0 0 5px;font-size:18px}.recap .btn{width:100%;margin-top:8px}
 .say{display:flex;gap:8px}.say input{height:48px;font-size:18px;min-width:0}.say .btn{flex:none}
@@ -102,7 +99,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
     <div id="perr" class="err" role="status" hidden></div>
     <div id="recap" class="recap" hidden></div>
     <div id="tip" class="tip" hidden></div>
-    <div class="card"><div class="top"><span id="cname"></span><span><b id="cscore"></b> pts</span></div><button class="link" id="btog" aria-pressed="false">Show star bonuses</button><p id="bnote" hidden>The corner number is the bonus if you make that square your star. Otherwise, every square is worth 1 point.</p><div class="grid" id="grid"></div></div>
+    <div class="card"><div class="top"><span id="cname"></span><span><b id="cscore"></b> pts</span></div><button class="link" id="left" data-rules="swap" hidden></button><div class="grid" id="grid"></div></div>
     <div class="key"><span id="tally"></span><span id="fresh"></span></div>
     <div id="nextw"><h2>One square away</h2><ul class="list" id="next"></ul></div>
     <h2>Standings</h2><ul class="list" id="board"></ul>
@@ -115,15 +112,15 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
 <dialog id="dlg"><div id="dbody"></div><button class="btn" id="dclose">Close</button></dialog>
 <div id="toast" role="status"></div>
 <script type="module">
-import { PATTERNS, FIRST_BONUS } from "./supabase/functions/bingo/engine.js";
+import { PATTERNS, FIRST_BONUS, SWAPS } from "./supabase/functions/bingo/engine.js";
 import { keyOf, fullName, tidy } from "./supabase/functions/bingo/names.js";
 const API = "https://jkkfrcufnwabqylkyxrf.supabase.co/functions/v1/bingo";
 const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impra2ZyY3VmbndhYnF5bGt5eHJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg2Mjc3NzksImV4cCI6MjExNDIwMzc3OX0.HXqKVi_erEsth_eLRKFO1Lc68dzsYyUFFOk3XIvMtmw"; // public key, safe to ship
 const $ = (i) => document.getElementById(i), esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const mem = { get(k) { try { return localStorage.getItem("fb." + k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem("fb." + k, v); } catch {} } };
-const EMOJI = ["👏", "🔥", "😂", "💀"], STARSVG = '<svg viewBox="0 0 24 24"><path fill="#1d2320" d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg>';
+const EMOJI = ["👏", "🔥", "😂", "💀"];
 const PT = Object.fromEntries(PATTERNS.map((p) => [p.id, p]));
-let bonuses = false, game = null, name = mem.get("name").includes(" ") ? mem.get("name") : "", defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
+let game = null, name = mem.get("name").includes(" ") ? mem.get("name") : "", defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
 
 async function api(body) {
   let r; try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + KEY, apikey: KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(25000) }); }
@@ -184,7 +181,7 @@ async function join(id) {
   try { const r = await api({ action: "join", game: id, first: n.first, last: n.last }); mem.set("first", n.first); mem.set("last", n.last); enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
 }
 function enter(r) {
-  game = r.game; bonuses = false; bonusUI(); name = r.full || name; mem.set("name", name); learn(name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
+  game = r.game; name = r.full || name; mem.set("name", name); learn(name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
   history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan(); alertLabel();
 }
 
@@ -207,8 +204,7 @@ function squares(me, dfs, old, tappable = true) {
   return me.ids.map((id, i) => { const [st, v] = me.sq[i], d = dfs[id], tag = tappable ? "button" : "div";
     if (id === "FREE") return `<${tag} class="sq hit free ${won.has(i) ? "won" : ""}" data-i="${i}"><b>FREE</b></${tag}>`;
     const label = st === "hit" ? "filled" : st === "dead" ? "missed" : "still open";
-    const bonus = tappable && bonuses;
-    return `<${tag} class="sq ${st} ${bonus || me.star === id ? "tagged" : ""} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}${me.star === id ? `, your star square, plus ${d.star}` : bonus ? `, star bonus plus ${d.star}` : ""}"` : ""}>${me.star === id ? `<span class="star">${STARSVG}+${d.star}</span>` : bonus ? `<span class="bon">+${d.star}</span>` : ""}<b${/\S{10}/.test(d.t) ? ' class="lw"' : /\S{9}/.test(d.t) ? ' class="mw"' : ""}>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
+    return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}"` : ""}><b${/\S{10}/.test(d.t) ? ' class="lw"' : /\S{9}/.test(d.t) ? ' class="mw"' : ""}>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
 }
 function show(r) {
   const old = cur?.me, i = r.info, me = r.me; cur = r;
@@ -217,16 +213,16 @@ function show(r) {
   $("cname").textContent = me.name; $("cscore").textContent = me.score; $("grid").innerHTML = squares(me, defs, old);
   $("tally").textContent = `${me.hits} filled, ${me.dead} missed, ${24 - me.hits - me.dead} open`;
   $("fresh").textContent = "Updated " + new Date(r.updated).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" }) + " CT";
-  const until = me.editUntil - Date.now(), late = me.editUntil > Date.parse(r.kickoff) + 1000, by = late ? `for the next ${Math.max(1, Math.ceil(until / 60000))} min` : "until kickoff";
-  $("tip").hidden = !me.edit || !!(me.star && me.swapped);
-  $("tip").innerHTML = (!me.star ? `Tap a square to make it your star for bonus points${me.swapped ? "" : ", or to swap it"}. Open ${by}.` : `Your star is set. You still have one swap, open ${by}.`) + ' <button class="link" data-rules="star">How stars and swaps work</button>';
+  const n = me.swaps || 0, sw = `${n} swap${n === 1 ? "" : "s"}`; $("left").hidden = !n || n === SWAPS; $("left").textContent = `${sw} left`;
+  $("tip").hidden = n !== SWAPS;
+  $("tip").innerHTML = `You have ${sw}. Tap any open square to trade it for a random one. <button class="link" data-rules="swap">How swaps work</button>`;
   $("recap").hidden = !r.recap; if (r.recap) $("recap").innerHTML = recapHtml(r.recap);
   const near = {};
   if (i.state !== "post") for (const p of me.pats) if (!p.done && !p.dead && p.left === 1) { const c = PT[p.id].cells.find((x) => me.sq[x][0] !== "hit"); (near[c] ||= []).push(PT[p.id]); }
   const sum = (a) => a.reduce((t, p) => t + p.pts, 0), nx = Object.entries(near).sort((a, b) => sum(b[1]) - sum(a[1])).slice(0, 5);
   $("nextw").hidden = !nx.length;
   $("next").innerHTML = nx.map(([c, ps]) => { const d = defs[me.ids[c]]; return `<li><div><b>${esc(d.t)}</b><small>${esc(d.s)} · completes ${esc(ps.map((p) => p.name.toLowerCase().replace(" x", " X")).join(", "))}</small></div><span class="r">+${sum(ps)}</span></li>`; }).join("");
-  $("board").innerHTML = r.board.map((b, n) => `<li class="${b.name === me.name ? "me" : ""}"><span class="rk">${b.rank}</span><button class="who" data-n="${n}"><b>${esc(b.name)}</b><small>${b.hits} squares${pats(b.pats)}${b.star ? ", star" : ""}</small></button><span class="r">${b.score}</span></li>`).join("");
+  $("board").innerHTML = r.board.map((b, n) => `<li class="${b.name === me.name ? "me" : ""}"><span class="rk">${b.rank}</span><button class="who" data-n="${n}"><b>${esc(b.name)}</b><small>${b.hits} squares${pats(b.pats)}</small></button><span class="r">${b.score}</span></li>`).join("");
   $("feedw").hidden = !r.feed.length;
   $("feed").innerHTML = r.feed.map((f, n) => `<li class="${f.k}"><div><b>${f.k === "hit" ? "" : esc(f.who[0]) + ": "}${esc(f.t)}</b><small>${esc(f.s)}${f.k === "hit" ? ` · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}` : ""}</small></div>${f.k === "hit" ? "" : `<div class="rx">${EMOJI.map((e) => { const [c, m] = f.r[e] || [0, false]; return `<button data-n="${n}" data-e="${e}" aria-pressed="${m}" aria-label="React ${e}${c ? `, ${c}` : ""}">${e}${c ? " " + c : ""}</button>`; }).join("")}</div>`}</li>`).join("");
   const sig = r.chat.map((m) => m.id).join(); if (sig !== $("chat").dataset.sig) { $("chat").dataset.sig = sig; $("chat").innerHTML = r.chat.map((m) => `<li><b>${esc(m.name)}</b> ${esc(m.body)}<time>${esc(new Date(m.at).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }))}</time></li>`).join("") || `<li class="dim">Nobody has said anything yet.</li>`; $("chat").scrollTop = 1e6; }
@@ -240,12 +236,12 @@ let tt; function toast(m) { $("toast").textContent = m; $("toast").classList.add
 const names = (a) => (a.length < 3 ? a.join(" and ") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
 function recapLines(c) {
   return [c.best && `Biggest pattern: ${c.best.who}'s ${c.best.name.toLowerCase().replace(" x", " X")} (+${c.best.pts})`, c.first && `First bingo: ${c.first.who}, ${c.first.name.toLowerCase()}`,
-    c.miss && `Closest miss: ${c.miss.who} needed ${c.miss.t} (${c.miss.s}) for ${c.miss.name.toLowerCase().replace(" x", " X")}, +${c.miss.pts}`, c.rare && `Rarest square: ${c.rare.who}, ${c.rare.t} (${c.rare.s}), ${Math.round(c.rare.p * 100)}% chance`, c.stars.length && `Stars that hit: ${names(c.stars)}`].filter(Boolean);
+    c.miss && `Closest miss: ${c.miss.who} needed ${c.miss.t} (${c.miss.s}) for ${c.miss.name.toLowerCase().replace(" x", " X")}, +${c.miss.pts}`, c.rare && `Rarest square: ${c.rare.who}, ${c.rare.t} (${c.rare.s}), ${Math.round(c.rare.p * 100)}% chance`].filter(Boolean);
 }
 const winLine = (c) => `${names(c.winners)} ${c.winners.length > 1 ? "tie" : "wins"} with ${c.score}`;
 const recapHtml = (c) => `<h2>${esc(winLine(c))}</h2>${recapLines(c).map((l) => `<p>${esc(l)}</p>`).join("")}<button class="btn" id="srecap">Share recap</button>`;
 function recapText() {
-  const i = cur.info, me = cur.me, g = me.sq.map((q, n) => (me.ids[n] === me.star && q[0] === "hit" ? "⭐" : q[0] === "hit" ? "🟩" : "⬜"));
+  const i = cur.info, me = cur.me, g = me.sq.map((q) => (q[0] === "hit" ? "🟩" : "⬜"));
   return `Football Bingo: ${i.away.abbr} ${i.away.score}, ${i.home.abbr} ${i.home.score}\n${winLine(cur.recap)}\n\n${me.name}: ${me.score} pts, #${me.rank} of ${cur.board.length}\n${[0, 1, 2, 3, 4].map((r) => g.slice(r * 5, r * 5 + 5).join("")).join("\n")}\n\n${recapLines(cur.recap).join("\n")}`;
 }
 $("recap").onclick = async (e) => { if (e.target.id !== "srecap") return; const text = recapText();
@@ -265,7 +261,7 @@ async function overall(scope) {
   try { const r = await api({ action: "overall", scope }); h = r.list.length ? `<ul class="list">${r.list.map((p) => `<li><span class="rk">${p.rank}</span><div><b>${esc(p.name)}</b><small>${p.games} ${p.games === 1 ? "game" : "games"}, ${p.wins} ${p.wins === 1 ? "win" : "wins"}, best ${p.best}</small></div><span class="r">${p.score}</span></li>`).join("")}</ul><p style="margin-top:12px">Every game you play adds to your total.${r.live ? " Includes games still being played." : ""}${scope === "week" ? " Weeks run Tuesday through Monday." : ""}</p>` : `<p>No scores yet. They show up once a game kicks off.</p>`; } catch (x) { h = `<p>${esc(x.message)}</p>`; }
   if (my === overall.n && $("dlg").open && $("dbody").querySelector(".seg")) open(seg + h);
 }
-document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); else if (e.target.closest("[data-rules]")) { rules(); if (e.target.closest("[data-rules=star]")) $("hstar").scrollIntoView(); } else if (e.target.closest("[data-faq]")) faq(); });
+document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); else if (e.target.closest("[data-rules]")) { rules(); if (e.target.closest("[data-rules=swap]")) $("hswap").scrollIntoView(); } else if (e.target.closest("[data-faq]")) faq(); });
 
 /* ---- phone alerts ---- */
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -290,14 +286,12 @@ $("alerts").onclick = async () => {
 /* ---- dialogs and buttons ---- */
 function open(html) { $("dbody").innerHTML = html; if (!$("dlg").open) $("dlg").showModal(); $("dlg").scrollTop = 0; }
 $("dclose").onclick = () => $("dlg").close(); $("dlg").onclick = (e) => { if (e.target === $("dlg")) $("dlg").close(); };
-const bonusUI = () => { $("btog").textContent = bonuses ? "Hide star bonuses" : "Show star bonuses"; $("btog").setAttribute("aria-pressed", bonuses); $("bnote").hidden = !bonuses; };
-$("btog").onclick = () => { bonuses = !bonuses; bonusUI(); $("grid").innerHTML = squares(cur.me, defs, cur.me); };
 $("grid").onclick = (e) => { const b = e.target.closest(".sq"); if (!b) return; const i = +b.dataset.i, id = cur.me.ids[i], [st, v] = cur.me.sq[i], d = defs[id];
   if (id === "FREE") return open("<h3>Free square</h3><p>Yours from the start.</p>");
-  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><p><b>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</b>${d.n > 1 ? `: ${v} of ${d.n}` : ""}</p><p>Happens in about ${Math.round(d.p * 100)}% of games.</p>${cur.me.star === id ? `<p><b>Your star:</b> +${d.star} ${st === "hit" ? "earned" : st === "dead" ? "missed" : "if it fills"}</p>` : ""}${cur.me.edit && st === "open" ? `${cur.me.star === id ? "" : `<button class="btn" data-do="star" data-id="${esc(id)}">Make it my star, +${d.star} if it fills</button>`}${cur.me.swapped ? "" : `<button class="btn second" data-do="swap" data-id="${esc(id)}">Swap for a random square</button><p style="margin:8px 0 0">One swap per game, and you can't undo it.</p>`}` : ""}`); };
+  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><p><b>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</b>${d.n > 1 ? `: ${v} of ${d.n}` : ""}</p><p>Happens in about ${Math.round(d.p * 100)}% of games.</p>${cur.me.swaps && st === "open" ? `<button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square (${cur.me.swaps} left)</button><p style="margin:8px 0 0">You'll get a random square that was about as likely before the game. You can't undo it.</p>` : ""}`); };
 $("dbody").onclick = async (e) => { const s = e.target.closest("[data-scope]"); if (s) return overall(s.dataset.scope); const b = e.target.closest("[data-do]"); if (!b) return;
   $("dbody").querySelectorAll("[data-do]").forEach((x) => (x.disabled = true));
-  try { const r = await act({ action: b.dataset.do, square: b.dataset.id }); $("dlg").close(); toast(r.swappedIn ? `You got: ${r.defs[r.swappedIn].t} (${r.defs[r.swappedIn].s})` : "Star set"); } catch (x) { open(`<h3>That didn't work</h3><p>${esc(x.message)}</p>`); poll(); } };
+  try { const r = await act({ action: b.dataset.do, square: b.dataset.id }); $("dlg").close(); toast(`You got: ${r.defs[r.swappedIn].t} (${r.defs[r.swappedIn].s})`); } catch (x) { open(`<h3>That didn't work</h3><p>${esc(x.message)}</p>`); poll(); } };
 $("board").onclick = async (e) => { const b = e.target.closest(".who"); if (!b) return; const n = cur.board[+b.dataset.n].name;
   open(`<h3>${esc(n)}</h3><p>Loading card…</p>`);
   try { const r = await api({ action: "view", game, who: n }); if ($("dlg").open) open(`<h3>${esc(n)}, ${r.me.score} pts</h3><div class="grid">${squares(r.me, r.defs, null, false)}</div>`); } catch (x) { open(`<h3>${esc(n)}</h3><p>${esc(x.message)}</p>`); } };
@@ -311,9 +305,10 @@ const FAQ = [
   ["Your card", [
     ["Do I need to mark my own squares?", "No. Squares fill on their own from the live play-by-play, even when the app is closed."],
     ["Why is my card different from everyone else's?", "Every card is dealt at random. Each one gets a similar mix of likely, medium and long-shot squares."],
-    ["What is the star square?", "One square you pick for bonus points, from 4 to 25. The less likely it is, the more it pays. You can change it until kickoff, or for 5 minutes if you join late."],
-    ["Can I trade a square I don't like?", "Once per game, before kickoff (or within 5 minutes if you join late). Tap the square and choose Swap. You get a random square about as likely, and you can't undo it."],
-    ["Why did a square on my card change?", "If an NFL player is ruled out before kickoff, their squares are swapped for similar ones. This doesn't use up your swap."],
+    ["Can I trade a square I don't like?", "Yes, up to 3 times per game, any time until the game ends. Tap an open square and choose Swap. You get a random square that was about as likely before the game, and you can't undo it."],
+    ["When should I use a swap?", "Good times are when a square is running out of time, like a 1st half field goal with a minute left, or when a long shot is blocking a bingo. Missed squares can't be swapped, so don't wait too long."],
+    ["Do late joiners get swaps?", "Yes, the same 3 as everyone else."],
+    ["Why did a square on my card change?", "If an NFL player is ruled out before kickoff, their squares are swapped for similar ones. This doesn't use up any of your swaps."],
     ["My player isn't playing. What happens?", "After kickoff, those squares stay on your card and will be missed. College games may not list injuries, so it's more likely there."]]],
   ["During the game", [
     ["The play happened. Why hasn't my square filled?", "The app checks for new plays about every 20 seconds, and the live feed can run behind. Give it a minute or two. Some stats, like yards and catches, can take a little longer."],
@@ -333,8 +328,8 @@ const FAQ = [
 ];
 const faq = () => open(`<h3>FAQ</h3>${FAQ.map(([t, qs]) => `<h4>${t}</h4>${qs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}`).join("")}`);
 const rules = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
-  open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr><tr><td>Your star square, if it fills</td><td>+4 to 25</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
-<h4 id="hstar">Star and swap</h4><ul><li><b>Star:</b> pick one square for bonus points. If it fills, you get the bonus on top of its usual point. If it's missed, you lose nothing.</li><li>The less likely the square, the bigger the bonus. One that happens in half of games pays +8. A near-sure thing pays +4. Tap <b>Show star bonuses</b> above your card to compare them all.</li><li>You can move your star as often as you like until kickoff.</li><li><b>Swap:</b> trade one square per game for a random one that's about as likely. You can't choose what you get or undo it. If you swap your star square, pick a new star.</li><li>Joined late? You get 5 minutes to do both.</li></ul>
+  open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
+<h4 id="hswap">Swaps</h4><ul><li>You get <b>${SWAPS} swaps per game</b>. Use them any time until the game ends, even if you join late.</li><li>Tap any square that's still open to trade it for a random one. Filled squares stay, and missed squares can't be swapped.</li><li>The new square was about as likely as the old one before the game, and it hasn't been decided yet. You can't choose what you get or undo it.</li><li>Swaps are free. They never cost you points.</li></ul>
 <h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same first and last name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
 <h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you only get props that are still undecided.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>

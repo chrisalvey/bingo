@@ -7,7 +7,7 @@ const dir = process.argv[2], files = fs.readdirSync(dir).filter((f) => /^(nfl|co
 const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f)));
 export function memStore() {
   const G = new Map(), C = [], M = [], R = [], S = [], P = []; const cp = (x) => (x ? structuredClone(x) : null);
-  return { G, C, S, P, people: async () => P.map(cp), played: async (k) => { const c = C.filter((x) => x.key === k), i = c.length && G.get(c.at(-1).game).info; return { games: c.length, recent: i ? `${i.away.abbr} at ${i.home.abbr}` : null }; }, swapCard: async (id, p) => { const c = C.find((x) => x.id === id); if (c.swapped) return false; Object.assign(c, p); return true; },
+  return { G, C, S, P, people: async () => P.map(cp), played: async (k) => { const c = C.filter((x) => x.key === k), i = c.length && G.get(c.at(-1).game).info; return { games: c.length, recent: i ? `${i.away.abbr} at ${i.home.abbr}` : null }; }, swapCard: async (id, used, p) => { const c = C.find((x) => x.id === id); if (c.swaps !== used) return false; Object.assign(c, p); return true; },
     messages: async (i) => M.filter((m) => m.g === i).slice(-30).map(cp), say: async (g, p, body, at) => { M.push({ id: M.length, g, key: p, body, at: Date.parse(at) }); },
     reactions: async (i) => R.filter((r) => r.g === i).map(cp), react: async (g, p, ref, emoji) => { const k = R.findIndex((r) => r.g === g && r.key === p && r.ref === ref && r.emoji === emoji); k < 0 ? R.push({ g, key: p, ref, emoji }) : R.splice(k, 1); },
     finalScores: async () => C.filter((c) => G.get(c.game).final && c.score != null).map((c) => ({ game: c.game, key: c.key, score: c.score })), started: async () => [...G.values()].filter((g) => !g.final).map(cp),
@@ -15,7 +15,7 @@ export function memStore() {
     getGame: async (i) => cp(G.get(i)), insertGame: async (g) => { if (!G.has(g.id)) G.set(g.id, cp(g)); }, saveGame: async (g) => { G.set(g.id, { ...cp(g), claimed_at: G.get(g.id).claimed_at }); },
     claim: async (i, before, at) => { const g = G.get(i); if (g.claimed_at > before) return false; g.claimed_at = at; return true; }, active: async () => [...G.values()].filter((g) => !g.final).map(cp),
     cards: async (i) => C.filter((c) => c.game === i).map(cp), setCard: async (id, p) => Object.assign(C.find((c) => c.id === id), p),
-    addCard: async (game, { first, last, key }, squares, at) => { if (!P.some((p) => p.key === key)) P.push({ first, last, key }); if (!C.some((c) => c.game === game && c.key === key)) C.push({ id: C.length + 1, game, key, person_id: key, star: null, swapped: false, notified: [], squares, joined_at: at }); } };
+    addCard: async (game, { first, last, key }, squares, at) => { if (!P.some((p) => p.key === key)) P.push({ first, last, key }); if (!C.some((c) => c.game === game && c.key === key)) C.push({ id: C.length + 1, game, key, person_id: key, swaps: 0, notified: [], squares, joined_at: at }); } };
 }
 // Cut a finished summary down to what ESPN would have shown at time t.
 export function at(full, t) {
