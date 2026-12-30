@@ -116,7 +116,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
 <dialog id="dlg"><div id="dbody"></div><button class="btn second" id="dclose">Close</button></dialog>
 <div id="toast" role="status"></div>
 <script type="module">
-import { PATTERNS, FIRST_BONUS, SWAPS } from "./supabase/functions/bingo/engine.js";
+import { PATTERNS, FIRST_BONUS, SWAPS, liveChance } from "./supabase/functions/bingo/engine.js";
 import { keyOf, fullName, tidy } from "./supabase/functions/bingo/names.js";
 const API = "https://jkkfrcufnwabqylkyxrf.supabase.co/functions/v1/bingo";
 const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impra2ZyY3VmbndhYnF5bGt5eHJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg2Mjc3NzksImV4cCI6MjExNDIwMzc3OX0.HXqKVi_erEsth_eLRKFO1Lc68dzsYyUFFOk3XIvMtmw"; // public key, safe to ship
@@ -322,9 +322,15 @@ function progress(d, st, v) {
   const lead = /\blead$/.test(d.t), got = Math.min(v, d.n), togo = st === "open" && !lead ? `, ${d.n - got} to go` : "";
   return `<dt>${lead ? "Biggest so far" : "Progress"}</dt><dd>${got} of ${d.n}${togo}</dd><dd class="pbar ${st}"><i style="width:${(got / d.n) * 100}%"></i></dd>`;
 }
+// An estimate, so it's rounded to the nearest 5%.
+function chanceNow(d, st, v) {
+  if (st !== "open" || cur.info.state !== "in" || !d.w) return "";
+  const c = Math.round(liveChance({ ...d, cur: v }, cur.info) * 20) * 5;
+  return `<dt>Chance right now</dt><dd>${c < 10 ? "Under 10%" : c > 90 ? "Over 90%" : `About ${c}%`}</dd>`;
+}
 $("grid").onclick = (e) => { const b = e.target.closest(".sq"); if (!b) return; const i = +b.dataset.i, id = cur.me.ids[i], [st, v] = cur.me.sq[i], d = defs[id];
   if (id === "FREE") return open("<h3>Free square</h3><p>Yours from the start.</p>");
-  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><dl class="facts"><dt>Status</dt><dd>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</dd>${progress(d, st, v)}<dt>Odds before the game</dt><dd>${Math.round(d.p * 100)}%</dd></dl>${cur.me.swaps && st === "open" ? `<button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square (${cur.me.swaps} left)</button><p style="margin:8px 0 0">You'll get a random square that was about as likely before the game. You can't undo it.</p>` : ""}`); };
+  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><dl class="facts"><dt>Status</dt><dd>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</dd>${progress(d, st, v)}<dt>Odds before the game</dt><dd>${Math.round(d.p * 100)}%</dd>${chanceNow(d, st, v)}</dl>${cur.me.swaps && st === "open" ? `<button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square (${cur.me.swaps} left)</button><p style="margin:8px 0 0">You'll get a random square that was about as likely before the game. You can't undo it.</p>` : ""}`); };
 $("dbody").onclick = async (e) => { const s = e.target.closest("[data-scope]"); if (s) return overall(s.dataset.scope); const b = e.target.closest("[data-do]"); if (!b) return;
   $("dbody").querySelectorAll("[data-do]").forEach((x) => (x.disabled = true));
   try { const r = await act({ action: b.dataset.do, square: b.dataset.id }); $("dlg").close(); toast(`You got: ${r.defs[r.swappedIn].t} (${r.defs[r.swappedIn].s})`); } catch (x) { open(`<h3>That didn't work</h3><p>${esc(x.message)}</p>`); poll(); } };
@@ -341,6 +347,7 @@ const FAQ = [
   ["Your card", [
     ["Do I need to mark my own squares?", "No. Squares fill on their own from the live play-by-play, even when the app is closed."],
     ["Why is my card different from everyone else's?", "Every card is dealt at random. Each one gets a similar mix of likely, medium and long-shot squares."],
+    ["What is \"Chance right now\"?", "An estimate of how likely an open square is to fill, based on its odds before the game, its progress and the time left. It doesn't know about injuries or who has the ball. Tap a square during a game to see it."],
     ["Can I trade a square I don't like?", "Yes, up to 3 times per game, any time until the game ends. Tap an open square and choose Swap. You get a random square that was about as likely before the game and still has a real chance, and you can't undo it."],
     ["When should I use a swap?", "Good times are when a square is running out of time, like a 1st half field goal with a minute left, or when a long shot is blocking a bingo. Missed squares can't be swapped, so don't wait too long."],
     ["Do late joiners get swaps?", "Yes, the same 3 as everyone else."],

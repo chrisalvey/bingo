@@ -187,7 +187,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     out.chat = msgs.map(({ id, key: k, body, at }) => ({ id, name: d.get(k) || "Player", body, at })); out.recap = recap(row, scored);
     if (me) {
       out.me = { name: me.name, ids: me.squares, sq: me.squares.map((s) => { const p = by.get(s); return p ? [p.st, p.cur] : ["hit", 0]; }), score: me.score, hits: me.hits, dead: me.dead, rank: rank(me), firsts: me.firsts, swaps: canSwap(row, me) ? SWAPS - (me.swaps || 0) : 0, pats: me.pats.map(({ id, done, dead, left }) => ({ id, done, dead, left })) };
-      if (full) out.defs = Object.fromEntries(me.squares.filter((s) => by.has(s)).map((s) => { const p = by.get(s); return [s, { t: p.t, s: p.s, d: p.d, n: p.n, p: p.p }]; }));
+      if (full) out.defs = Object.fromEntries(me.squares.filter((s) => by.has(s)).map((s) => { const p = by.get(s); return [s, { t: p.t, s: p.s, d: p.d, n: p.n, p: p.p, w: p.w }]; }));
     }
     return out;
   }
