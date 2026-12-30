@@ -15,6 +15,10 @@ const store = {
   active: async (until: string) => ok(await db.from("games").select("*,cards!inner(id)").eq("final", false).lte("kickoff", until)),
   cards: async (id: string) => (ok(await db.from("cards").select("id,person_id,squares,joined_at,star,swapped,notified,people(name,name_key)").eq("game_id", id)) as any[]).map((c) => ({ id: c.id, person_id: c.person_id, squares: c.squares, joined_at: c.joined_at, star: c.star, swapped: c.swapped, notified: c.notified, name: c.people.name, key: c.people.name_key })),
   setCard: async (id: number, patch: Record<string, unknown>) => ok(await db.from("cards").update(patch).eq("id", id)),
+  person: async (key: string) => {
+    const p = ok(await db.from("people").select("name,cards(joined_at,games(info))").eq("name_key", key).order("joined_at", { referencedTable: "cards", ascending: false }).maybeSingle()) as any;
+    const i = p?.cards[0]?.games?.info; return p && { name: p.name, games: p.cards.length, last: i ? `${i.away.abbr} at ${i.home.abbr}` : null };
+  },
   swapCard: async (id: number, patch: Record<string, unknown>) => (ok(await db.from("cards").update(patch).eq("id", id).eq("swapped", false).select("id")) as unknown[]).length > 0,
   messages: async (id: string) => (ok(await db.from("messages").select("id,body,created_at,people(name)").eq("game_id", id).order("id", { ascending: false }).limit(30)) as any[]).reverse().map((m) => ({ id: m.id, name: m.people.name, body: m.body, at: Date.parse(m.created_at) })),
   say: async (id: string, person: string, body: string, at: string) => ok(await db.from("messages").insert({ game_id: id, person_id: person, body, created_at: at })),
@@ -61,6 +65,7 @@ Deno.serve(async (req) => {
       case "swap": return send(await svc.swap(b.game, b.name, b.square));
       case "say": return send(await svc.say(b.game, b.name, b.body));
       case "react": return send(await svc.react(b.game, b.name, b.ref, b.emoji));
+      case "who": return send(await svc.who(b.name));
       case "overall": return send(await svc.overall(b.scope));
       case "pushkey": return send(await svc.pushKey());
       case "pushon": return send(await svc.pushOn(b.game, b.name, b.sub));

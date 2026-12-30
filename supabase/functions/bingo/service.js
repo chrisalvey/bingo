@@ -263,6 +263,11 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     if (push) await push.send(sub, { title: "Alerts are on", body: "You'll hear about bingos and close calls.", game: id });
     return { ok: true };
   }
+  // Has anyone played under this name? Lets a new phone ask "is this you?"
+  async function who(raw) {
+    const name = cleanName(raw), p = await store.person(nameKey(name));
+    return p ? { taken: true, name: p.name, games: p.games, last: p.last } : { taken: false, name };
+  }
   const pushOff = async (endpoint) => { await store.dropPush(String(endpoint || "")); return { ok: true }; };
   const pushKey = async () => ({ key: push ? await push.key() : null });
 
@@ -276,5 +281,5 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const r = await Promise.allSettled(rows.map(refresh));
     return { games: rows.length, failed: r.filter((x) => x.status === "rejected").length };
   }
-  return { games, join, state, prep, tick, star, swap, say, react, overall, pushOn, pushOff, pushKey };
+  return { games, join, state, prep, tick, star, swap, say, react, overall, who, pushOn, pushOff, pushKey };
 }

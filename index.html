@@ -144,14 +144,33 @@ function draw() {
 }
 $("games").onclick = (e) => { const b = e.target.closest(".g"); if (b) join(b.dataset.id); };
 $("name").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
+// Names this phone has already used or confirmed, so we only ask once.
+const keyOf = (n) => n.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+const known = () => { let a = []; try { a = JSON.parse(mem.get("names")) || []; } catch {} const n = mem.get("name"); return n ? [...a, keyOf(n)] : a; };
+const learn = (n) => mem.set("names", JSON.stringify([...new Set([...known(), keyOf(n)])].slice(-20)));
+function isYou(w) {
+  return new Promise((done) => {
+    open(`<h3>${esc(w.name)} is already playing. Is that you?</h3><p>${esc(w.name)} has ${w.games === 1 ? "a card in 1 game" : `cards in ${w.games} games`}${w.last ? `, most recently ${esc(w.last)}` : ""}.</p><button class="btn" data-you="1">Yes, that's me</button><button class="btn second" data-you="">No, I'm someone else</button>`);
+    $("dclose").hidden = true; let ans = false;
+    $("dbody").querySelectorAll("[data-you]").forEach((b) => (b.onclick = () => { ans = !!b.dataset.you; $("dlg").close(); }));
+    $("dlg").addEventListener("close", () => { $("dclose").hidden = false; done(ans); }, { once: true });
+  });
+}
 async function join(id) {
   if (busy) return; const n = $("name").value.trim(); fail("herr");
   if (!n) { fail("herr", "Type your name first."); $("name").focus(); return; }
-  busy = true; const b = document.querySelector(`.g[data-id="${CSS.escape(id)}"] .r`); if (b) b.innerHTML = "<b>Dealing…</b>";
+  busy = true;
+  if (!known().includes(keyOf(n))) {
+    try {
+      const w = await api({ action: "who", name: n });
+      if (w.taken && !(await isYou(w))) { busy = false; fail("herr", `${w.name} is taken. Try adding your last initial.`); $("name").focus(); return; }
+    } catch (e) { busy = false; return fail("herr", e.message); }
+  }
+  const b = document.querySelector(`.g[data-id="${CSS.escape(id)}"] .r`); if (b) b.innerHTML = "<b>Dealing…</b>";
   try { const r = await api({ action: "join", game: id, name: n }); enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
 }
 function enter(r) {
-  game = r.game; name = r.me.name; mem.set("name", name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
+  game = r.game; name = r.me.name; mem.set("name", name); learn(name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
   history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan(); alertLabel();
 }
 
@@ -268,7 +287,7 @@ $("board").onclick = async (e) => { const b = e.target.closest(".who"); if (!b) 
 $("rules").onclick = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
   open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr><tr><td>Your star square, if it fills</td><td>+4 to 25</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
 <h4>Star and swap</h4><p>Before kickoff, tap a square to make it your star. The less likely it is, the more it pays. You can change your star until kickoff. You can also swap one square per game for a random one. If you join late, you get 5 minutes to do both.</p>
-<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same name every time and your cards will be waiting.</p>
+<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same name every time and your cards will be waiting. If someone already has your name, add your last initial.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
 <h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you only get props that are still undecided.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
 <h4>Reading your card</h4><ul><li><b>Pink:</b> filled. <b>Gray:</b> missed.</li><li><b>Solid green outline:</b> part of a finished pattern.</li><li><b>Dashed green outline:</b> one square away from a pattern.</li><li><b>Green bar:</b> progress toward the number.</li></ul>`); };

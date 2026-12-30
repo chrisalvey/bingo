@@ -7,7 +7,7 @@ const dir = process.argv[2], files = fs.readdirSync(dir).filter((f) => /^(nfl|co
 const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f)));
 export function memStore() {
   const G = new Map(), C = [], M = [], R = [], S = []; const cp = (x) => (x ? structuredClone(x) : null);
-  return { G, C, S, swapCard: async (id, p) => { const c = C.find((x) => x.id === id); if (c.swapped) return false; Object.assign(c, p); return true; },
+  return { G, C, S, person: async (k) => { const c = C.filter((x) => x.key === k), i = c.length && G.get(c.at(-1).game).info; return c.length ? { name: c[0].name, games: c.length, last: `${i.away.abbr} at ${i.home.abbr}` } : null; }, swapCard: async (id, p) => { const c = C.find((x) => x.id === id); if (c.swapped) return false; Object.assign(c, p); return true; },
     messages: async (i) => M.filter((m) => m.g === i).slice(-30).map(cp), say: async (g, p, body, at) => { M.push({ id: M.length, g, name: C.find((c) => c.person_id === p).name, body, at: Date.parse(at) }); },
     reactions: async (i) => R.filter((r) => r.g === i).map(cp), react: async (g, p, ref, emoji) => { const k = R.findIndex((r) => r.g === g && r.key === p && r.ref === ref && r.emoji === emoji); k < 0 ? R.push({ g, key: p, ref, emoji }) : R.splice(k, 1); },
     finalScores: async () => C.filter((c) => G.get(c.game).final && c.score != null).map((c) => ({ game: c.game, name: c.name, key: c.key, score: c.score })), started: async () => [...G.values()].filter((g) => !g.final).map(cp),
