@@ -75,6 +75,8 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
 .link{background:none;border:0;padding:10px 0;margin:-10px 0;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .recap{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;margin:0 0 10px}.recap h2{margin:0 0 6px;font-size:27px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.recap p{margin:0 0 5px;font-size:18px}.recap .btn{width:100%;margin-top:8px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:14px 0 0;font-size:19px;line-height:1.2}.facts dt{color:#59605a}.facts dd{margin:0;font-weight:700;text-align:right}.facts .pbar{grid-column:1/-1;height:10px;border-radius:5px;background:#e2dfd0;overflow:hidden}.pbar i{display:block;height:100%;background:#5a9b78}.pbar.hit i{background:var(--dab2)}.pbar.dead i{background:#a5a292}
+.hrow{display:flex;justify-content:space-between;align-items:center}.hrow .link{font-size:17px}
+.qr{width:min(250px,70vw);aspect-ratio:1;margin:14px auto 8px;background:#fff;border-radius:12px;display:grid;place-items:center;overflow:hidden}.qr svg{width:100%;height:100%;display:block}dialog .url{font-size:16px;color:#59605a;overflow-wrap:anywhere;margin:0}
 .say{display:flex;gap:8px}.say input{height:48px;font-size:18px;min-width:0}.say .btn{flex:none}
 .chat{list-style:none;margin:8px 0 0;padding:0}.chat li{padding:4px 2px;overflow-wrap:anywhere}.chat b{color:var(--gold);font-weight:700}.chat time{color:var(--dim);font-size:14px;margin-left:6px}
 .fold{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:-10px 0 -8px;padding:0;background:none;border:0;font:inherit;text-align:left}.fold span{color:var(--gold);font-size:17px}
@@ -97,7 +99,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
     <div><label for="last">Last name</label><input id="last" maxlength="30" autocomplete="family-name" autocapitalize="words" enterkeyhint="done"></div></div>
     <p class="dim" style="margin:8px 0 0;font-size:16px">Other players see your first name and last initial.</p></div>
     <div id="herr" class="err" role="alert" hidden></div>
-    <div class="row" style="margin-top:12px"><button class="ghost" data-overall>Overall standings</button><button class="ghost" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button></div>
+    <div class="row" style="margin-top:12px"><button class="ghost" data-invite>Invite friends</button><button class="ghost" data-overall>Overall standings</button><button class="ghost" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button></div>
     <div id="games"><p class="dim" style="margin-top:20px">Loading games…</p></div>
   </section>
   <section id="play" hidden>
@@ -109,12 +111,12 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
     <div class="card"><div class="top"><span id="cname"></span><span><b id="cscore"></b> pts</span></div><button class="link" id="left" data-rules="swap" hidden></button><div class="grid" id="grid"></div></div>
     <div class="key"><span id="tally"></span><span id="fresh"></span></div>
     <div id="nextw"><h2>One square away</h2><ul class="list" id="next"></ul></div>
-    <h2>Standings</h2><ul class="list" id="board"></ul>
+    <h2 class="hrow">Standings<button class="link" data-invite>Invite friends</button></h2><ul class="list" id="board"></ul>
     <h2><button class="fold" data-fold="chat" aria-controls="chatb">Trash talk<span></span></button></h2>
     <div id="chatb"><form class="say" id="say"><input id="msg" maxlength="140" aria-label="Message" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="btn">Send</button></form><ul class="chat" id="chat"></ul><button class="link more" data-more="chat" hidden></button></div>
     <div id="feedw"><h2><button class="fold" data-fold="feed" aria-controls="feedb">Just happened<span></span></button></h2>
     <div id="feedb"><ul class="list" id="feed"></ul><button class="link more" data-more="feed" hidden></button></div></div>
-    <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="alerts">Turn on alerts</button><button class="ghost" data-overall>Overall standings</button><button class="ghost" id="rules" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button><button class="ghost" id="leave">Other games</button></div>
+    <div class="row"><button class="btn" data-invite>Invite friends</button><button class="ghost" id="alerts">Turn on alerts</button><button class="ghost" data-overall>Overall standings</button><button class="ghost" id="rules" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button><button class="ghost" id="leave">Other games</button></div>
   </section>
 </main>
 <dialog id="dlg"><div id="dbody"></div><button class="btn second" id="dclose">Close</button></dialog>
@@ -323,7 +325,7 @@ async function overall(scope) {
   try { const r = await api({ action: "overall", scope }); h = r.list.length ? `<ul class="list">${r.list.map((p) => `<li><span class="rk">${p.rank}</span><div><b>${esc(p.name)}</b><small>${p.games} ${p.games === 1 ? "game" : "games"}, ${p.wins} ${p.wins === 1 ? "win" : "wins"}, best ${p.best}</small></div><span class="r">${p.score}</span></li>`).join("")}</ul><p style="margin-top:12px">Every game you play adds to your total.${r.live ? " Includes games still being played." : ""}${scope === "week" ? " Weeks run Tuesday through Monday." : ""}</p>` : `<p>No scores yet. They show up once a game kicks off.</p>`; } catch (x) { h = `<p>${esc(x.message)}</p>`; }
   if (my === overall.n && $("dlg").open && $("dbody").querySelector(".seg")) open(seg + h);
 }
-document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); else if (e.target.closest("[data-rules]")) { rules(); if (e.target.closest("[data-rules=swap]")) $("hswap").scrollIntoView(); } else if (e.target.closest("[data-faq]")) faq(); });
+document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); else if (e.target.closest("[data-invite]")) invite(); else if (e.target.closest("[data-rules]")) { rules(); if (e.target.closest("[data-rules=swap]")) $("hswap").scrollIntoView(); } else if (e.target.closest("[data-faq]")) faq(); });
 
 /* ---- phone alerts ---- */
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -373,6 +375,7 @@ const FAQ = [
   ["Getting started", [
     ["Do I need an account or password?", "No. Choose your name from the list, pick a game, and you get a card. If you're not on the list, choose \"I'm not on the list\" and add yourself."],
     ["Who can see my name?", "Other players see your first name and last initial, like Pat B. If two people would look the same, a few more letters show."],
+    ["How do I invite someone?", "Tap Invite friends. They can scan the QR code with their phone camera, or you can send them the link. From your card, it takes them straight to that game."],
     ["Can I play more than one game?", "Yes, as many as you like, even at the same time. You get one card per game. Tap Other games to switch."],
     ["Can I join after kickoff?", "Yes. You get squares that are still undecided and mostly within reach, but a late card starts at zero, so joining early is still better. You can't join once the game is over or too few props are left."],
     ["I got a new phone. Where's my card?", "Choose your name from the list. Everything will be there."]]],
@@ -411,8 +414,24 @@ const rules = () => { const s = new Set(), L = { line: "Row or column, each", di
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
 <h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you get squares that are still undecided and mostly within reach.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
 <h4>Reading your card</h4><ul><li><b>Pink:</b> filled. <b>Gray:</b> missed.</li><li><b>Solid green outline:</b> part of a finished pattern.</li><li><b>Dashed green outline:</b> one square away from a pattern.</li><li><b>Green bar:</b> progress toward the number.</li></ul>`); };
-$("share").onclick = async () => { const url = location.origin + location.pathname + "#" + game, text = `Football Bingo: ${cur.info.away.abbr} at ${cur.info.home.abbr}. Grab a card!`;
-  try { if (navigator.share) await navigator.share({ title: "Football Bingo", text, url }); else { await navigator.clipboard.writeText(url); toast("Link copied"); } } catch (e) { if (e.name !== "AbortError") open(`<h3>Invite link</h3><p style="overflow-wrap:anywhere">${esc(url)}</p>`); } };
+/* ---- invite: a QR code to scan, or a link to send ---- */
+let qrLib; // only loaded when someone opens the invite
+const loadQr = () => (qrLib ||= new Promise((ok, no) => { const t = document.createElement("script"); t.src = "lib/qrcode.js"; t.onload = () => ok(window.qrcode); t.onerror = () => { qrLib = null; no(); }; document.head.append(t); }));
+// From a card, the link opens that game. From the home screen, or once a game is over, it opens the list of games.
+function inviteTo() {
+  const i = game && cur && cur.info.state !== "post" ? cur.info : null, url = location.origin + location.pathname + (i ? "#" + game : "");
+  return { url, label: i ? `${i.away.abbr} at ${i.home.abbr}` : "", text: i ? `Football Bingo: ${i.away.abbr} at ${i.home.abbr}. Grab a card!` : "Football Bingo: pick a game and grab a card!" };
+}
+function invite() {
+  const v = inviteTo();
+  open(`<h3>Invite friends</h3><p style="margin:0">${v.label ? `To <b>${esc(v.label)}</b>. ` : ""}In the same room? Have them scan this with their phone camera.</p><div class="qr" role="img" aria-label="QR code for the invite link">Loading…</div><p class="url">${esc(v.url)}</p><button class="btn" id="sendinv">${navigator.share ? "Send invite link" : "Copy invite link"}</button>`);
+  const box = $("dbody").querySelector(".qr");
+  loadQr().then((make) => { const c = make(0, "M"); c.addData(v.url); c.make(); box.innerHTML = c.createSvgTag({ cellSize: 6, margin: 24, scalable: true }); }).catch(() => box.remove());
+  $("sendinv").onclick = async () => {
+    try { if (navigator.share) await navigator.share({ title: "Football Bingo", text: v.text, url: v.url }); else { await navigator.clipboard.writeText(v.url); $("sendinv").textContent = "Link copied"; } }
+    catch (e) { if (e.name !== "AbortError") $("sendinv").textContent = "Press and hold the link above to copy it"; }
+  };
+}
 $("leave").onclick = () => { mem.set("game", ""); history.replaceState(null, "", location.pathname); home(); };
 
 addEventListener("hashchange", async () => { const h = location.hash.slice(1); if (!h || h === game) return; try { const r = await api({ action: "state", game: h, name, full: true }); if (r.me) return enter(r); } catch {} home(); });
