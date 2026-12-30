@@ -8,6 +8,7 @@
 <meta property="og:title" content="Football Bingo">
 <meta property="og:description" content="Grab a card and play along with the game.">
 <meta name="theme-color" content="#123524">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/180.png"><meta name="apple-mobile-web-app-title" content="Bingo">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23123524'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23ff7fa8'/%3E%3C/svg%3E">
 <style>
 @font-face{font-family:"Barlow Condensed";font-weight:500;font-display:swap;src:url(fonts/barlow-condensed-latin-500-normal.woff2) format("woff2")}
@@ -63,6 +64,17 @@ dialog h4{margin:18px 0 4px;font-size:20px;font-weight:800}dialog ul{margin:0;pa
 table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border-bottom:1px solid var(--rule)}td:last-child{text-align:right;font-weight:800;white-space:nowrap;padding-left:12px}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-160%);background:var(--gold);color:var(--ink);font-weight:800;font-size:21px;border-radius:12px;padding:12px 20px;transition:transform .3s;width:max-content;max-width:calc(100vw - 24px);text-align:center;visibility:hidden}
 #toast.on{transform:translate(-50%,0);visibility:visible}
+/* star, chat, reactions, recap */
+.star{position:absolute;top:0;right:0;width:20px;height:20px;border-radius:0 5px 0 9px;background:var(--gold);display:grid;place-items:center}.star svg{width:13px;height:13px}
+.sq.dead .star{opacity:.5}
+.tip{background:var(--gold);color:var(--ink);border-radius:10px;padding:9px 14px;margin:0 0 8px;font-weight:600;line-height:1.25}
+.recap{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;margin:0 0 10px}.recap h2{margin:0 0 6px;font-size:27px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.recap p{margin:0 0 5px;font-size:18px}.recap .btn{width:100%;margin-top:8px}
+.say{display:flex;gap:8px}.say input{height:48px;font-size:18px;min-width:0}.say .btn{flex:none}
+.chat{list-style:none;margin:0 0 10px;padding:0;max-height:260px;overflow:auto}.chat li{padding:4px 2px;overflow-wrap:anywhere}.chat b{color:var(--gold);font-weight:700}.chat time{color:var(--dim);font-size:14px;margin-left:6px}
+#feed li{flex-direction:column;gap:4px;align-items:stretch}.bingo b{color:var(--gold)}
+.rx{display:flex;gap:6px}.rx button{background:none;border:1px solid var(--line);border-radius:20px;min-height:44px;min-width:50px;padding:0 10px;font-size:17px;font-weight:700}.rx button[aria-pressed=true]{background:var(--turf2);border-color:var(--gold)}
+.seg{display:flex;gap:6px;margin:8px 0 10px}.seg button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--rule);background:none;font-weight:700}.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{border-color:var(--rule)}dialog .list small,dialog .rk{color:#59605a}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -74,17 +86,22 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
     <label for="name">Your name</label>
     <input id="name" maxlength="20" autocomplete="nickname" autocapitalize="words" placeholder="Same name every time" enterkeyhint="done">
     <div id="herr" class="err" role="alert" hidden></div>
+    <div class="row" style="margin-top:12px"><button class="ghost" data-overall>Overall standings</button></div>
     <div id="games"><p class="dim" style="margin-top:20px">Loading games…</p></div>
   </section>
   <section id="play" hidden>
     <div class="sb" id="sb"></div>
     <div id="perr" class="err" role="status" hidden></div>
+    <div id="recap" class="recap" hidden></div>
+    <div id="tip" class="tip" hidden></div>
     <div class="card"><div class="top"><span id="cname"></span><span><b id="cscore"></b> pts</span></div><div class="grid" id="grid"></div></div>
     <div class="key"><span id="tally"></span><span id="fresh"></span></div>
     <div id="nextw"><h2>One square away</h2><ul class="list" id="next"></ul></div>
     <h2>Standings</h2><ul class="list" id="board"></ul>
+    <h2>Trash talk</h2><ul class="chat" id="chat"></ul>
+    <form class="say" id="say"><input id="msg" maxlength="140" aria-label="Message" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="btn">Send</button></form>
     <div id="feedw"><h2>Just happened</h2><ul class="list" id="feed"></ul></div>
-    <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="rules">How to play</button><button class="ghost" id="leave">Other games</button></div>
+    <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="alerts">Turn on alerts</button><button class="ghost" data-overall>Overall standings</button><button class="ghost" id="rules">How to play</button><button class="ghost" id="leave">Other games</button></div>
   </section>
 </main>
 <dialog id="dlg"><div id="dbody"></div><button class="btn" id="dclose">Close</button></dialog>
@@ -95,6 +112,7 @@ const API = "https://jkkfrcufnwabqylkyxrf.supabase.co/functions/v1/bingo";
 const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impra2ZyY3VmbndhYnF5bGt5eHJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg2Mjc3NzksImV4cCI6MjExNDIwMzc3OX0.HXqKVi_erEsth_eLRKFO1Lc68dzsYyUFFOk3XIvMtmw"; // public key, safe to ship
 const $ = (i) => document.getElementById(i), esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const mem = { get(k) { try { return localStorage.getItem("fb." + k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem("fb." + k, v); } catch {} } };
+const EMOJI = ["👏", "🔥", "😂", "💀"], STAR = '<span class="star" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#1d2320" d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg></span>';
 const PT = Object.fromEntries(PATTERNS.map((p) => [p.id, p]));
 let game = null, name = mem.get("name"), defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
 
@@ -133,7 +151,7 @@ async function join(id) {
 }
 function enter(r) {
   game = r.game; name = r.me.name; mem.set("name", name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
-  history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan();
+  history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan(); alertLabel();
 }
 
 /* ---- live card ---- */
@@ -155,7 +173,7 @@ function squares(me, dfs, old, tappable = true) {
   return me.ids.map((id, i) => { const [st, v] = me.sq[i], d = dfs[id], tag = tappable ? "button" : "div";
     if (id === "FREE") return `<${tag} class="sq hit free ${won.has(i) ? "won" : ""}" data-i="${i}"><b>FREE</b></${tag}>`;
     const label = st === "hit" ? "filled" : st === "dead" ? "missed" : "still open";
-    return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}"` : ""}><b>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
+    return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}${me.star === id ? ", your star square" : ""}"` : ""}>${me.star === id ? STAR : ""}<b>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
 }
 function show(r) {
   const old = cur?.me, i = r.info, me = r.me; cur = r;
@@ -164,14 +182,19 @@ function show(r) {
   $("cname").textContent = me.name; $("cscore").textContent = me.score; $("grid").innerHTML = squares(me, defs, old);
   $("tally").textContent = `${me.hits} filled, ${me.dead} missed, ${24 - me.hits - me.dead} open`;
   $("fresh").textContent = "Updated " + new Date(r.updated).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" }) + " CT";
+  const until = me.editUntil - Date.now(), late = me.editUntil > Date.parse(r.kickoff) + 1000, by = late ? `for the next ${Math.max(1, Math.ceil(until / 60000))} min` : "until kickoff";
+  $("tip").hidden = !me.edit || !!(me.star && me.swapped);
+  $("tip").textContent = !me.star ? `Tap a square to make it your star for bonus points${me.swapped ? "" : ", or to swap it"}. Open ${by}.` : `Your star is set. You still have one swap, open ${by}.`;
+  $("recap").hidden = !r.recap; if (r.recap) $("recap").innerHTML = recapHtml(r.recap);
   const near = {};
   if (i.state !== "post") for (const p of me.pats) if (!p.done && !p.dead && p.left === 1) { const c = PT[p.id].cells.find((x) => me.sq[x][0] !== "hit"); (near[c] ||= []).push(PT[p.id]); }
   const sum = (a) => a.reduce((t, p) => t + p.pts, 0), nx = Object.entries(near).sort((a, b) => sum(b[1]) - sum(a[1])).slice(0, 5);
   $("nextw").hidden = !nx.length;
   $("next").innerHTML = nx.map(([c, ps]) => { const d = defs[me.ids[c]]; return `<li><div><b>${esc(d.t)}</b><small>${esc(d.s)} · completes ${esc(ps.map((p) => p.name.toLowerCase().replace(" x", " X")).join(", "))}</small></div><span class="r">+${sum(ps)}</span></li>`; }).join("");
-  $("board").innerHTML = r.board.map((b, n) => `<li class="${b.name === me.name ? "me" : ""}"><span class="rk">${b.rank}</span><button class="who" data-n="${n}"><b>${esc(b.name)}</b><small>${b.hits} squares${pats(b.pats)}</small></button><span class="r">${b.score}</span></li>`).join("");
+  $("board").innerHTML = r.board.map((b, n) => `<li class="${b.name === me.name ? "me" : ""}"><span class="rk">${b.rank}</span><button class="who" data-n="${n}"><b>${esc(b.name)}</b><small>${b.hits} squares${pats(b.pats)}${b.star ? ", star" : ""}</small></button><span class="r">${b.score}</span></li>`).join("");
   $("feedw").hidden = !r.feed.length;
-  $("feed").innerHTML = r.feed.map((f) => `<li><div><b>${esc(f.t)}</b><small>${esc(f.s)} · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}</small></div></li>`).join("");
+  $("feed").innerHTML = r.feed.map((f, n) => `<li class="${f.k}"><div><b>${f.k === "hit" ? "" : esc(f.who[0]) + ": "}${esc(f.t)}</b><small>${esc(f.s)}${f.k === "hit" ? ` · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}` : ""}</small></div><div class="rx">${EMOJI.map((e) => { const [c, m] = f.r[e] || [0, false]; return `<button data-n="${n}" data-e="${e}" aria-pressed="${m}" aria-label="React ${e}${c ? `, ${c}` : ""}">${e}${c ? " " + c : ""}</button>`; }).join("")}</div></li>`).join("");
+  const sig = r.chat.map((m) => m.id).join(); if (sig !== $("chat").dataset.sig) { $("chat").dataset.sig = sig; $("chat").innerHTML = r.chat.map((m) => `<li><b>${esc(m.name)}</b> ${esc(m.body)}<time>${esc(new Date(m.at).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }))}</time></li>`).join("") || `<li class="dim">Nobody has said anything yet.</li>`; $("chat").scrollTop = 1e6; }
   if (old) { const was = new Set(old.pats.filter((p) => p.done).map((p) => p.id)), now = me.pats.filter((p) => p.done && !was.has(p.id)).sort((a, b) => PT[b.id].pts - PT[a.id].pts);
     if (now.length) { toast(`Bingo! ${now.map((p) => PT[p.id].name).join(" + ")}, +${now.reduce((s, p) => s + PT[p.id].pts, 0)}`); navigator.vibrate?.([80, 60, 160]); } }
 }
@@ -179,18 +202,72 @@ function pats(ids) { const c = {}; for (const i of ids) c[PT[i].type] = (c[PT[i]
   return Object.entries(c).map(([k, n]) => ", " + (N[k][1] ? `${n} ${N[k][n > 1 ? 1 : 0]}` : N[k][0])).join(""); }
 let tt; function toast(m) { $("toast").textContent = m; $("toast").classList.add("on"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("on"), 4500); }
 
+const names = (a) => (a.length < 3 ? a.join(" and ") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
+function recapLines(c) {
+  return [c.best && `Biggest pattern: ${c.best.who}'s ${c.best.name.toLowerCase().replace(" x", " X")} (+${c.best.pts})`, c.first && `First bingo: ${c.first.who}, ${c.first.name.toLowerCase()}`,
+    c.miss && `Closest miss: ${c.miss.who} needed ${c.miss.t} (${c.miss.s}) for ${c.miss.name.toLowerCase().replace(" x", " X")}, +${c.miss.pts}`, c.rare && `Rarest square: ${c.rare.who}, ${c.rare.t} (${c.rare.s}), ${Math.round(c.rare.p * 100)}% chance`, c.stars.length && `Stars that hit: ${names(c.stars)}`].filter(Boolean);
+}
+const winLine = (c) => `${names(c.winners)} ${c.winners.length > 1 ? "tie" : "wins"} with ${c.score}`;
+const recapHtml = (c) => `<h2>${esc(winLine(c))}</h2>${recapLines(c).map((l) => `<p>${esc(l)}</p>`).join("")}<button class="btn" id="srecap">Share recap</button>`;
+function recapText() {
+  const i = cur.info, me = cur.me, g = me.sq.map((q, n) => (me.ids[n] === me.star && q[0] === "hit" ? "⭐" : q[0] === "hit" ? "🟩" : "⬜"));
+  return `Football Bingo: ${i.away.abbr} ${i.away.score}, ${i.home.abbr} ${i.home.score}\n${winLine(cur.recap)}\n\n${me.name}: ${me.score} pts, #${me.rank} of ${cur.board.length}\n${[0, 1, 2, 3, 4].map((r) => g.slice(r * 5, r * 5 + 5).join("")).join("\n")}\n\n${recapLines(cur.recap).join("\n")}`;
+}
+$("recap").onclick = async (e) => { if (e.target.id !== "srecap") return; const text = recapText();
+  try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast("Recap copied"); } } catch (x) { if (x.name !== "AbortError") open(`<h3>Recap</h3><p style="white-space:pre-wrap">${esc(text)}</p>`); } };
+
+/* ---- things you do ---- */
+async function act(body) { // sends an action and shows the fresh card it returns
+  const my = ++seq, g = game; const r = await api({ game, name, ...body }); if (g !== game) return r; if (r.defs) defs = r.defs; if (my === seq) show(r); plan(); return r;
+}
+$("say").onsubmit = async (e) => { e.preventDefault(); const v = $("msg").value.trim(), b = $("say").querySelector("button"); if (!v || b.disabled) return; b.disabled = true;
+  try { await act({ action: "say", body: v }); $("msg").value = ""; } catch (x) { toast(x.message); } finally { b.disabled = false; } };
+$("feed").onclick = async (e) => { const b = e.target.closest(".rx button"); if (!b) return; const f = cur.feed[+b.dataset.n]; $("feed").querySelectorAll(".rx button").forEach((x) => (x.disabled = true));
+  try { await act({ action: "react", ref: f.ref, emoji: b.dataset.e }); } catch (x) { toast(x.message); $("feed").querySelectorAll(".rx button").forEach((x) => (x.disabled = false)); } };
+async function overall(scope) {
+  const seg = `<h3>Overall standings</h3><div class="seg"><button data-scope="week" aria-pressed="${scope === "week"}">This week</button><button data-scope="season" aria-pressed="${scope === "season"}">Season</button></div>`;
+  open(seg + "<p>Loading…</p>"); const my = (overall.n = (overall.n || 0) + 1); let h;
+  try { const r = await api({ action: "overall", scope }); h = r.list.length ? `<ul class="list">${r.list.map((p) => `<li><span class="rk">${p.rank}</span><div><b>${esc(p.name)}</b><small>${p.games} ${p.games === 1 ? "game" : "games"}, ${p.wins} ${p.wins === 1 ? "win" : "wins"}, best ${p.best}</small></div><span class="r">${p.score}</span></li>`).join("")}</ul><p style="margin-top:12px">Every game you play adds to your total.${r.live ? " Includes games still being played." : ""}${scope === "week" ? " Weeks run Tuesday through Monday." : ""}</p>` : `<p>No scores yet. They show up once a game kicks off.</p>`; } catch (x) { h = `<p>${esc(x.message)}</p>`; }
+  if (my === overall.n && $("dlg").open && $("dbody").querySelector(".seg")) open(seg + h);
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); });
+
+/* ---- phone alerts ---- */
+const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const key8 = (k) => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const sub = async () => { const r = canPush && (await navigator.serviceWorker.getRegistration()); return r ? r.pushManager.getSubscription() : null; };
+async function alertLabel() { const on = mem.get("alerts") === name && !!(await sub().catch(() => null)); $("alerts").textContent = on ? "Turn off alerts" : "Turn on alerts"; $("alerts").dataset.on = on ? "1" : ""; }
+$("alerts").onclick = async () => {
+  if (!canPush) return open(ios ? `<h3>Alerts on iPhone</h3><p>Apple only allows alerts for apps on your Home Screen.</p><ol style="font-size:18px;padding-left:22px"><li>Open this page in Safari and tap Share.</li><li>Tap <b>Add to Home Screen</b>.</li><li>Open Bingo from your Home Screen and type the same name, <b>${esc(name)}</b>.</li><li>Tap <b>Turn on alerts</b> again.</li></ol>` : `<h3>Alerts aren't available</h3><p>This browser doesn't support them. Try Chrome.</p>`);
+  const b = $("alerts"); b.disabled = true;
+  try {
+    if (b.dataset.on) { const s = await sub(); if (s) { await api({ action: "pushoff", endpoint: s.endpoint }); await s.unsubscribe(); } mem.set("alerts", ""); toast("Alerts are off"); }
+    else {
+      if ((await Notification.requestPermission()) !== "granted") return open(`<h3>Alerts are blocked</h3><p>Allow notifications for this site in your phone's settings, then try again.</p>`);
+      await navigator.serviceWorker.register("sw.js"); const reg = await navigator.serviceWorker.ready, { key } = await api({ action: "pushkey" });
+      const s = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key8(key) }));
+      await api({ action: "pushon", game, name, sub: s.toJSON() }); mem.set("alerts", name); toast("Alerts are on for all your games");
+    }
+  } catch (x) { open(`<h3>Alerts didn't change</h3><p>${esc(x.message)}</p>`); } finally { b.disabled = false; alertLabel(); }
+};
+
 /* ---- dialogs and buttons ---- */
 function open(html) { $("dbody").innerHTML = html; if (!$("dlg").open) $("dlg").showModal(); }
 $("dclose").onclick = () => $("dlg").close(); $("dlg").onclick = (e) => { if (e.target === $("dlg")) $("dlg").close(); };
 $("grid").onclick = (e) => { const b = e.target.closest(".sq"); if (!b) return; const i = +b.dataset.i, id = cur.me.ids[i], [st, v] = cur.me.sq[i], d = defs[id];
   if (id === "FREE") return open("<h3>Free square</h3><p>Yours from the start.</p>");
-  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><p><b>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</b>${d.n > 1 ? `: ${v} of ${d.n}` : ""}</p><p>Happens in about ${Math.round(d.p * 100)}% of games.</p>`); };
+  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><p><b>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</b>${d.n > 1 ? `: ${v} of ${d.n}` : ""}</p><p>Happens in about ${Math.round(d.p * 100)}% of games.</p>${cur.me.star === id ? `<p><b>Your star:</b> +${d.star} ${st === "hit" ? "earned" : st === "dead" ? "missed" : "if it fills"}</p>` : ""}${cur.me.edit && st === "open" ? `${cur.me.star === id ? "" : `<button class="btn" data-do="star" data-id="${esc(id)}">Make it my star, +${d.star} if it fills</button>`}${cur.me.swapped ? "" : `<button class="btn second" data-do="swap" data-id="${esc(id)}">Swap for a random square</button><p style="margin:8px 0 0">One swap per game, and you can't undo it.</p>`}` : ""}`); };
+$("dbody").onclick = async (e) => { const s = e.target.closest("[data-scope]"); if (s) return overall(s.dataset.scope); const b = e.target.closest("[data-do]"); if (!b) return;
+  $("dbody").querySelectorAll("[data-do]").forEach((x) => (x.disabled = true));
+  try { const r = await act({ action: b.dataset.do, square: b.dataset.id }); $("dlg").close(); toast(r.swappedIn ? `You got: ${r.defs[r.swappedIn].t} (${r.defs[r.swappedIn].s})` : "Star set"); } catch (x) { open(`<h3>That didn't work</h3><p>${esc(x.message)}</p>`); poll(); } };
 $("board").onclick = async (e) => { const b = e.target.closest(".who"); if (!b) return; const n = cur.board[+b.dataset.n].name;
   open(`<h3>${esc(n)}</h3><p>Loading card…</p>`);
   try { const r = await api({ action: "state", game, name: n, full: true }); if ($("dlg").open) open(`<h3>${esc(n)}, ${r.me.score} pts</h3><div class="grid">${squares(r.me, r.defs, null, false)}</div>`); } catch (x) { open(`<h3>${esc(n)}</h3><p>${esc(x.message)}</p>`); } };
 $("rules").onclick = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
-  open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
-<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. Tap <b>Other games</b> to switch. Use the same name every time and your cards will be waiting.</p>
+  open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr><tr><td>Your star square, if it fills</td><td>+4 to 25</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
+<h4>Star and swap</h4><p>Before kickoff, tap a square to make it your star. The less likely it is, the more it pays. You can change your star until kickoff. You can also swap one square per game for a random one. If you join late, you get 5 minutes to do both.</p>
+<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same name every time and your cards will be waiting.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
 <h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you only get props that are still undecided.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
 <h4>Reading your card</h4><ul><li><b>Pink:</b> filled. <b>Gray:</b> missed.</li><li><b>Solid green outline:</b> part of a finished pattern.</li><li><b>Dashed green outline:</b> one square away from a pattern.</li><li><b>Green bar:</b> progress toward the number.</li></ul>`); };
@@ -198,10 +275,13 @@ $("share").onclick = async () => { const url = location.origin + location.pathna
   try { if (navigator.share) await navigator.share({ title: "Football Bingo", text, url }); else { await navigator.clipboard.writeText(url); toast("Link copied"); } } catch (e) { if (e.name !== "AbortError") open(`<h3>Invite link</h3><p style="overflow-wrap:anywhere">${esc(url)}</p>`); } };
 $("leave").onclick = () => { mem.set("game", ""); history.replaceState(null, "", location.pathname); home(); };
 
+addEventListener("hashchange", async () => { const h = location.hash.slice(1); if (!h || h === game) return; try { const r = await api({ action: "state", game: h, name, full: true }); if (r.me) return enter(r); } catch {} home(); });
+
 /* ---- start: go straight back to your card if you already have one ---- */
 (async () => {
   const want = location.hash.slice(1), last = mem.get("game");
-  if (name && last && (!want || want === last)) { try { const r = await api({ action: "state", game: last, name, full: true }); if (r.me && !(r.info.state === "post" && !want)) return enter(r); } catch {} }
+  const go = want && mine().includes(want) ? want : last;
+  if (name && go && (!want || want === go)) { try { const r = await api({ action: "state", game: go, name, full: true }); if (r.me && !(r.info.state === "post" && !want)) return enter(r); } catch {} }
   home();
 })();
 </script>

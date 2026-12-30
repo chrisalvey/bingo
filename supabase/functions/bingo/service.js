@@ -1,10 +1,13 @@
 // Game flow: list games, join, refresh from ESPN, build replies for the phone app.
 // The database (store) and the network (espn) are passed in, so this runs in tests too.
-import { parse, usage, playerProps, buildProps, settle, deal, scoreCards } from "./engine.js";
+import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, starPts, PATTERNS } from "./engine.js";
+import { okEndpoint } from "./push.js";
 
 const LEAGUES = { nfl: "nfl", cfb: "college-football" };
 const MIN = 60e3, OPEN_AHEAD = 4 * 24 * 60 * MIN;
 const iso = (t) => new Date(t).toISOString();
+const PT = Object.fromEntries(PATTERNS.map((p) => [p.id, p])), EDIT_LATE = 5 * MIN;
+export const EMOJI = ["👏", "🔥", "😂", "💀"];
 export class Oops extends Error {}
 export const nameKey = (n) => n.toLowerCase();
 export function cleanName(n) {
@@ -14,7 +17,7 @@ export function cleanName(n) {
 }
 const splitId = (id) => { const m = /^(nfl|cfb)-(\d{4,12})$/.exec(String(id || "")); if (!m) throw new Oops("That game link doesn't look right."); return [LEAGUES[m[1]], m[2]]; };
 
-export function makeService({ store, espn, now = () => Date.now(), rnd = Math.random }) {
+export function makeService({ store, espn, push = null, now = () => Date.now(), rnd = Math.random }) {
   let list = null;
 
   async function games() {
@@ -75,7 +78,39 @@ export function makeService({ store, espn, now = () => Date.now(), rnd = Math.ra
     const next = { ...row, info: { ...info(g), overAt }, props, kickoff: iso(Date.parse(g.date)), updated_at: iso(now()), final };
     await store.saveGame(next);
     if (final) for (const c of scoreCards(await store.cards(row.id), props)) await store.setCard(c.id, { score: c.score });
+    if (next.info.state !== "pre") await alerts(next).catch((e) => console.error("alerts", e));
     return next;
+  }
+  /* Phone alerts: new patterns, one square away (big patterns, or a first line), and the final result. */
+  function news(row, scored, c) {
+    const seen = new Set(c.notified || []), fresh = [], bits = [];
+    const done = c.pats.filter((p) => p.done && !seen.has(p.id)), over = row.info.state === "post";
+    if (done.length) { fresh.push(...done.map((p) => p.id)); bits.push(`Bingo! ${done.map((p) => p.name).join(" + ")}, +${done.reduce((s, p) => s + p.pts, 0)}`); }
+    if (!over) {
+      const line = c.pats.some((p) => p.type === "line" && p.done), by = new Map(row.props.map((p) => [p.id, p]));
+      const near = c.pats.filter((p) => !p.done && !p.dead && p.left === 1 && !seen.has("~" + p.id) && (p.pts >= 8 || (!line && !seen.has("~line")))).sort((a, b) => b.pts - a.pts);
+      if (near.length) {
+        fresh.push(...near.map((p) => "~" + p.id)); if (near.some((p) => p.type === "line")) fresh.push("~line");
+        const sq = by.get(c.squares[PT[near[0].id].cells.find((i) => by.has(c.squares[i]) && by.get(c.squares[i]).st !== "hit")]);
+        if (sq) bits.push(`One square away: ${sq.t} (${sq.s}) for ${near[0].name.toLowerCase()}`);
+      }
+    } else if (!seen.has("final") && !row.info.called) {
+      const rank = 1 + scored.filter((o) => o.score > c.score).length; fresh.push("final");
+      bits.push(scored.length > 1 ? `Final: ${rank === 1 ? "you won" : `you finished #${rank} of ${scored.length}`} with ${c.score} points` : `Final: you scored ${c.score} points`);
+    }
+    return { fresh, text: bits.join(". ") };
+  }
+  async function alerts(row) {
+    if (!push) return;
+    const cards = await store.cards(row.id), subs = await store.pushes(cards.map((c) => c.person_id));
+    if (!subs.length) return;
+    const scored = scoreCards(cards, row.props), i = row.info, title = `${i.away.abbr} ${i.away.score}, ${i.home.abbr} ${i.home.score}`;
+    await Promise.allSettled(scored.map(async (c) => {
+      const mineSubs = subs.filter((s) => s.person_id === c.person_id); if (!mineSubs.length) return;
+      const n = news(row, scored, c); if (!n.fresh.length) return;
+      await store.setCard(c.id, { notified: [...(c.notified || []), ...n.fresh] });
+      if (n.text) await Promise.allSettled(mineSubs.map(async (s) => { try { if ((await push.send(s.sub, { title, body: n.text, game: row.id })) === "gone") await store.dropPush(s.endpoint); } catch (e) { console.error("push failed", String(e)); } }));
+    }));
   }
   // Before kickoff, replace squares for players who have been ruled out.
   async function swapOuts(row, out) {
@@ -84,11 +119,11 @@ export function makeService({ store, espn, now = () => Date.now(), rnd = Math.ra
     const left = row.props.filter((p) => !gone.has(p.id)), by = new Map(row.props.map((p) => [p.id, p]));
     for (const c of await store.cards(row.id)) {
       if (!c.squares.some((s) => gone.has(s))) continue;
-      const sq = [...c.squares];
+      const sq = [...c.squares]; let star = c.star;
       sq.forEach((s, i) => { if (!gone.has(s)) return;
         const near = left.filter((p) => !sq.includes(p.id)).sort((a, b) => Math.abs(a.p - by.get(s).p) - Math.abs(b.p - by.get(s).p)).slice(0, 12);
-        sq[i] = near[Math.floor(rnd() * near.length)].id; });
-      await store.setCard(c.id, { squares: sq });
+        sq[i] = near[Math.floor(rnd() * near.length)].id; if (star === s) star = sq[i]; });
+      await store.setCard(c.id, { squares: sq, star });
     }
     return left;
   }
@@ -96,17 +131,56 @@ export function makeService({ store, espn, now = () => Date.now(), rnd = Math.ra
   const load = async (id) => { splitId(id); return store.getGame(id); };
   const ms = (t) => (t ? Date.parse(t) : null);
 
-  function reply(row, cards, key, full) {
+  // Picking a star and swapping close at kickoff, or 5 minutes after a late joiner gets a card.
+  const editUntil = (row, c) => Math.max(Date.parse(row.kickoff), Date.parse(c.joined_at) > Date.parse(row.kickoff) ? Date.parse(c.joined_at) + EDIT_LATE : 0);
+  const canEdit = (row, c) => row.info.state !== "post" && now() < editUntil(row, c);
+
+  // Everything worth talking about, newest first.
+  function events(row, scored) {
+    const by = new Map(row.props.map((p) => [p.id, p])), who = {}, out = [];
+    for (const c of scored) for (const s of c.squares) (who[s] ||= []).push(c.name);
+    for (const p of row.props) if (p.st === "hit" && who[p.id]) out.push({ k: "hit", ref: "h:" + p.id, id: p.id, t: p.t, s: p.s, at: ms(p.at), who: who[p.id] });
+    for (const c of scored) {
+      const at = {}, lost = {};
+      for (const p of c.pats) {
+        if (p.done) (at[p.at] ||= []).push(p);
+        else if (p.dead && p.left === 1) { const id = c.squares[PT[p.id].cells.find((i) => by.has(c.squares[i]) && by.get(c.squares[i]).st === "dead")]; if (id) (lost[id] ||= []).push(p); }
+      }
+      for (const [t, ps] of Object.entries(at)) out.push({ k: "bingo", ref: `b:${c.key}:${ps.map((p) => p.id).join("+")}`, t: `Bingo! ${ps.map((p) => p.name).join(" + ")}`, s: "+" + ps.reduce((n, p) => n + p.pts, 0), at: +t, who: [c.name] });
+      for (const [id, ps] of Object.entries(lost)) out.push({ k: "miss", ref: `m:${c.key}:${id}`, t: `${by.get(id).t} missed`, s: `Cost ${ps.map((p) => p.name.toLowerCase()).join(", ")}`, at: ms(by.get(id).at) || 0, who: [c.name] });
+    }
+    const o = { bingo: 0, miss: 1, hit: 2 };
+    return out.sort((a, b) => b.at - a.at || o[a.k] - o[b.k]);
+  }
+
+  function recap(row, scored) {
+    if (row.info.state !== "post" || row.info.called || !scored.length) return null;
+    const by = new Map(row.props.map((p) => [p.id, p])), top = scored[0].score, pick = (a, f) => a.reduce((x, y) => (!x || f(y) > f(x) ? y : x), null);
+    const flat = scored.flatMap((c) => c.pats.map((p) => ({ ...p, who: c.name, card: c })));
+    const best = pick(flat.filter((p) => p.done), (p) => p.pts * 1e14 - p.at), firstB = pick(flat.filter((p) => p.done), (p) => -p.at), miss = pick(flat.filter((p) => !p.done && p.left === 1), (p) => p.pts);
+    const rare = pick(scored.flatMap((c) => c.squares.filter((s) => by.get(s)?.st === "hit").map((s) => ({ p: by.get(s), who: c.name }))), (x) => -x.p.p), stars = scored.filter((c) => c.starHit).map((c) => c.name);
+    const ms1 = miss && by.get(miss.card.squares[PT[miss.id].cells.find((i) => by.has(miss.card.squares[i]) && by.get(miss.card.squares[i]).st !== "hit")]);
+    return { winners: scored.filter((c) => c.score === top).map((c) => c.name), score: top,
+      best: best && { who: best.who, name: best.name, pts: best.pts }, first: firstB && { who: firstB.who, name: firstB.name },
+      miss: miss && ms1 && { who: miss.who, name: miss.name, pts: miss.pts, t: ms1.t, s: ms1.s }, rare: rare && { who: rare.who, t: rare.p.t, s: rare.p.s, p: rare.p.p }, stars };
+  }
+
+  async function reply(row, cards, key, full) {
+    const [msgs, reacts] = await Promise.all([store.messages(row.id), store.reactions(row.id)]);
     const scored = scoreCards(cards, row.props).sort((a, b) => b.score - a.score || b.hits - a.hits || a.name.localeCompare(b.name));
     const by = new Map(row.props.map((p) => [p.id, p])), me = scored.find((c) => c.key === key);
     const rank = (c) => 1 + scored.filter((o) => o.score > c.score).length;
     const out = { game: row.id, info: row.info, kickoff: row.kickoff, updated: row.updated_at,
-      board: scored.map((c) => ({ name: c.name, score: c.score, hits: c.hits, dead: c.dead, rank: rank(c), firsts: c.firsts, pats: c.pats.filter((p) => p.done).map((p) => p.id) })) };
-    const who = {}; for (const c of cards) for (const s of c.squares) (who[s] ||= []).push(c.name);
-    out.feed = row.props.filter((p) => p.st === "hit" && who[p.id]).sort((a, b) => ms(b.at) - ms(a.at)).slice(0, 12).map((p) => ({ id: p.id, t: p.t, s: p.s, at: ms(p.at), who: who[p.id] }));
+      board: scored.map((c) => ({ name: c.name, score: c.score, hits: c.hits, dead: c.dead, rank: rank(c), firsts: c.firsts, star: c.starHit, pats: c.pats.filter((p) => p.done).map((p) => p.id) })) };
+    let nMiss = 0;
+    out.feed = events(row, scored).filter((e) => e.k !== "miss" || ++nMiss <= 4).slice(0, 14).map((e) => {
+      const r = {}; for (const x of reacts) if (x.ref === e.ref) { (r[x.emoji] ||= [0, false])[0]++; if (x.key === key) r[x.emoji][1] = true; }
+      return { ...e, r };
+    });
+    out.chat = msgs; out.recap = recap(row, scored);
     if (me) {
-      out.me = { name: me.name, ids: me.squares, sq: me.squares.map((s) => { const p = by.get(s); return p ? [p.st, p.cur] : ["hit", 0]; }), score: me.score, hits: me.hits, dead: me.dead, rank: rank(me), firsts: me.firsts, pats: me.pats.map(({ id, done, dead, left }) => ({ id, done, dead, left })) };
-      if (full) out.defs = Object.fromEntries(me.squares.filter((s) => by.has(s)).map((s) => { const p = by.get(s); return [s, { t: p.t, s: p.s, d: p.d, n: p.n, p: p.p }]; }));
+      out.me = { name: me.name, ids: me.squares, sq: me.squares.map((s) => { const p = by.get(s); return p ? [p.st, p.cur] : ["hit", 0]; }), score: me.score, hits: me.hits, dead: me.dead, rank: rank(me), firsts: me.firsts, star: me.star || null, starHit: me.starHit, swapped: !!me.swapped, edit: canEdit(row, me), editUntil: editUntil(row, me), pats: me.pats.map(({ id, done, dead, left }) => ({ id, done, dead, left })) };
+      if (full) out.defs = Object.fromEntries(me.squares.filter((s) => by.has(s)).map((s) => { const p = by.get(s); return [s, { t: p.t, s: p.s, d: p.d, n: p.n, p: p.p, star: starPts(p) }]; }));
     }
     return out;
   }
@@ -130,6 +204,68 @@ export function makeService({ store, espn, now = () => Date.now(), rnd = Math.ra
     row = await refresh(row);
     return reply(row, await store.cards(id), nameKey(cleanName(name)), full);
   }
+  /* ---------- things players do ---------- */
+  async function mine(id, name) {
+    const row = await load(id), key = nameKey(cleanName(name)); if (!row) throw new Oops("Nobody has started this game yet.");
+    const cards = await store.cards(id), card = cards.find((c) => c.key === key); if (!card) throw new Oops("Get a card for this game first.");
+    return { row, cards, card, key };
+  }
+  const again = async (row, key) => reply(row, await store.cards(row.id), key, true);
+  function editable(row, card, sq) {
+    if (!canEdit(row, card)) throw new Oops("Cards are locked once the game starts.");
+    const p = row.props.find((x) => x.id === sq); if (!p || !card.squares.includes(sq)) throw new Oops("That square isn't on your card any more.");
+    if (p.st !== "open") throw new Oops("That square is already decided."); return p;
+  }
+  async function star(id, name, sq) {
+    const { row, card, key } = await mine(id, name); editable(row, card, sq);
+    await store.setCard(card.id, { star: sq }); return again(row, key);
+  }
+  async function swap(id, name, sq) {
+    const { row, card, key } = await mine(id, name), old = editable(row, card, sq);
+    if (card.swapped) throw new Oops("You've already used your swap for this game.");
+    const on = new Set(card.squares), grp = {}; for (const p of row.props) if (on.has(p.id) && p.id !== sq) grp[p.grp] = (grp[p.grp] || 0) + 1;
+    const pool = row.props.filter((p) => p.st === "open" && !on.has(p.id) && p.grp !== old.grp && (grp[p.grp] || 0) < 2).sort((a, b) => Math.abs(a.p - old.p) - Math.abs(b.p - old.p)).slice(0, 25);
+    if (!pool.length) throw new Oops("There's nothing left to swap in.");
+    const fresh = pool[Math.floor(rnd() * pool.length)].id;
+    if (!(await store.swapCard(card.id, { squares: card.squares.map((s) => (s === sq ? fresh : s)), star: card.star === sq ? null : card.star, swapped: true }))) throw new Oops("You've already used your swap for this game.");
+    return { ...(await again(row, key)), swappedIn: fresh };
+  }
+  async function say(id, name, raw) {
+    const { row, card, key } = await mine(id, name), body = String(raw || "").normalize("NFKC").replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, " ").replace(/\s+/g, " ").trim();
+    if (!body) throw new Oops("Type a message first."); if ([...body].length > 140) throw new Oops("Keep it to 140 characters.");
+    const last = (await store.messages(id)).findLast((m) => m.name === card.name); if (last && now() - last.at < 2000) throw new Oops("Slow down a second.");
+    await store.say(id, card.person_id, body, iso(now())); return again(row, key);
+  }
+  async function react(id, name, ref, emoji) {
+    const { row, cards, card, key } = await mine(id, name); if (!EMOJI.includes(emoji)) throw new Oops("Unknown reaction.");
+    if (!events(row, scoreCards(cards, row.props)).some((e) => e.ref === ref)) throw new Oops("That play was corrected.");
+    await store.react(id, card.person_id, ref, emoji); return again(row, key);
+  }
+  async function overall(scope) {
+    const d = new Date(now() - 6 * 60 * MIN); let since; // Central standard time is close enough for week edges
+    if (scope === "season") since = Date.UTC(d.getUTCMonth() >= 7 ? d.getUTCFullYear() : d.getUTCFullYear() - 1, 7, 1);
+    else since = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 5) % 7), 6); // football week: Tuesday to Monday
+    const rows = await store.finalScores(iso(since)); let live = 0;
+    for (const g of await store.started(iso(since), iso(now()))) { if (g.info.state === "pre" || g.info.called) continue; if (g.info.state === "in") live++; for (const c of scoreCards(await store.cards(g.id), g.props)) rows.push({ game: g.id, name: c.name, key: c.key, score: c.score, live: g.info.state === "in" }); }
+    const games = {}, P = {}; for (const r of rows) (games[r.game] ||= []).push(r);
+    for (const rs of Object.values(games)) { const top = Math.max(...rs.map((r) => r.score)); for (const r of rs) {
+      const p = (P[r.key] ||= { name: r.name, score: 0, games: 0, wins: 0, best: 0 }); p.score += r.score; p.games++; p.best = Math.max(p.best, r.score); if (rs.length > 1 && r.score === top && !r.live) p.wins++;
+    } }
+    const list = Object.values(P).sort((a, b) => b.score - a.score || b.wins - a.wins || a.name.localeCompare(b.name));
+    return { scope: scope === "season" ? "season" : "week", live, games: Object.keys(games).length, list: list.map((p) => ({ ...p, rank: 1 + list.filter((o) => o.score > p.score).length })) };
+  }
+  async function pushOn(id, name, sub) {
+    const { row, cards, card } = await mine(id, name);
+    if (!okEndpoint(sub?.endpoint) || !/^[\w-]{80,100}$/.test(sub.keys?.p256dh || "") || !/^[\w-]{20,30}$/.test(sub.keys?.auth || "")) throw new Oops("This phone's alerts aren't supported.");
+    await store.addPush(card.person_id, { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } });
+    const scored = scoreCards(cards, row.props), c = scored.find((x) => x.id === card.id); // don't replay old news
+    if (row.info.state !== "pre") await store.setCard(card.id, { notified: [...new Set([...(card.notified || []), ...news(row, scored, c).fresh])] });
+    if (push) await push.send(sub, { title: "Alerts are on", body: "You'll hear about bingos and close calls.", game: id });
+    return { ok: true };
+  }
+  const pushOff = async (endpoint) => { await store.dropPush(String(endpoint || "")); return { ok: true }; };
+  const pushKey = async () => ({ key: push ? await push.key() : null });
+
   // Build a game's props ahead of time, without dealing anyone a card.
   async function prep(id) {
     const row = (await load(id)) || (await create(id));
@@ -140,5 +276,5 @@ export function makeService({ store, espn, now = () => Date.now(), rnd = Math.ra
     const r = await Promise.allSettled(rows.map(refresh));
     return { games: rows.length, failed: r.filter((x) => x.status === "rejected").length };
   }
-  return { games, join, state, prep, tick };
+  return { games, join, state, prep, tick, star, swap, say, react, overall, pushOn, pushOff, pushKey };
 }

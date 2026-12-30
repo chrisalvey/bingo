@@ -1,6 +1,7 @@
 // Supabase Edge Function: the only thing the phone app talks to.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { makeService, Oops } from "./service.js";
+import { newKeys, send as sendPush } from "./push.js";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const ok = <T>(r: { data: T; error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message); return r.data; };
@@ -12,8 +13,21 @@ const store = {
   claim: async (id: string, before: string, at: string) => (ok(await db.from("games").update({ claimed_at: at }).eq("id", id).lte("claimed_at", before).select("id")) as unknown[]).length > 0,
   // Only games somebody has a card for.
   active: async (until: string) => ok(await db.from("games").select("*,cards!inner(id)").eq("final", false).lte("kickoff", until)),
-  cards: async (id: string) => (ok(await db.from("cards").select("id,squares,joined_at,people(name,name_key)").eq("game_id", id)) as any[]).map((c) => ({ id: c.id, squares: c.squares, joined_at: c.joined_at, name: c.people.name, key: c.people.name_key })),
+  cards: async (id: string) => (ok(await db.from("cards").select("id,person_id,squares,joined_at,star,swapped,notified,people(name,name_key)").eq("game_id", id)) as any[]).map((c) => ({ id: c.id, person_id: c.person_id, squares: c.squares, joined_at: c.joined_at, star: c.star, swapped: c.swapped, notified: c.notified, name: c.people.name, key: c.people.name_key })),
   setCard: async (id: number, patch: Record<string, unknown>) => ok(await db.from("cards").update(patch).eq("id", id)),
+  swapCard: async (id: number, patch: Record<string, unknown>) => (ok(await db.from("cards").update(patch).eq("id", id).eq("swapped", false).select("id")) as unknown[]).length > 0,
+  messages: async (id: string) => (ok(await db.from("messages").select("id,body,created_at,people(name)").eq("game_id", id).order("id", { ascending: false }).limit(30)) as any[]).reverse().map((m) => ({ id: m.id, name: m.people.name, body: m.body, at: Date.parse(m.created_at) })),
+  say: async (id: string, person: string, body: string, at: string) => ok(await db.from("messages").insert({ game_id: id, person_id: person, body, created_at: at })),
+  reactions: async (id: string) => (ok(await db.from("reactions").select("ref,emoji,people(name_key)").eq("game_id", id).order("created_at", { ascending: false }).limit(500)) as any[]).map((r) => ({ ref: r.ref, emoji: r.emoji, key: r.people.name_key })),
+  react: async (id: string, person: string, ref: string, emoji: string) => {
+    const k = { game_id: id, person_id: person, ref, emoji };
+    if (!(ok(await db.from("reactions").delete().match(k).select("ref")) as unknown[]).length) ok(await db.from("reactions").insert(k));
+  },
+  finalScores: async (since: string) => ok(await db.rpc("final_scores", { since })),
+  started: async (since: string, until: string) => ok(await db.from("games").select("*,cards!inner(id)").eq("final", false).gte("kickoff", since).lte("kickoff", until)),
+  pushes: async (people: string[]) => ok(await db.from("pushes").select("*").in("person_id", people)),
+  addPush: async (person: string, sub: { endpoint: string }) => ok(await db.from("pushes").upsert({ endpoint: sub.endpoint, person_id: person, sub }, { onConflict: "endpoint" })),
+  dropPush: async (endpoint: string) => ok(await db.from("pushes").delete().eq("endpoint", endpoint)),
   addCard: async (game: string, name: string, key: string, squares: string[], at: string) => {
     ok(await db.from("people").upsert({ name, name_key: key }, { onConflict: "name_key", ignoreDuplicates: true }));
     const p = ok(await db.from("people").select("id").eq("name_key", key).single()) as { id: string };
@@ -22,7 +36,16 @@ const store = {
 };
 // ESPN refuses requests from edge function servers, so the database fetches for us (see espn_get).
 const espn = async (path: string) => JSON.parse(ok(await db.rpc("espn_get", { path })) as string);
-const svc = makeService({ store, espn });
+// The alert signing key is made once, on first use, and never leaves the database.
+let keys: Promise<any> | null = null;
+const pushKeys = () => (keys ||= (async () => {
+  const get = async () => (ok(await db.from("config").select("value").eq("key", "vapid").maybeSingle()) as any)?.value;
+  const have = await get(); if (have) return have;
+  ok(await db.from("config").upsert({ key: "vapid", value: await newKeys() }, { onConflict: "key", ignoreDuplicates: true }));
+  return get();
+})().catch((e) => { keys = null; throw e; }));
+const push = { key: async () => (await pushKeys()).pub, send: async (sub: any, msg: unknown) => sendPush(sub, msg, await pushKeys()) };
+const svc = makeService({ store, espn, push });
 
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json" };
 Deno.serve(async (req) => {
@@ -34,6 +57,14 @@ Deno.serve(async (req) => {
       case "games": return send({ games: await svc.games() });
       case "join": return send(await svc.join(b.game, b.name));
       case "state": return send(await svc.state(b.game, b.name, !!b.full));
+      case "star": return send(await svc.star(b.game, b.name, b.square));
+      case "swap": return send(await svc.swap(b.game, b.name, b.square));
+      case "say": return send(await svc.say(b.game, b.name, b.body));
+      case "react": return send(await svc.react(b.game, b.name, b.ref, b.emoji));
+      case "overall": return send(await svc.overall(b.scope));
+      case "pushkey": return send(await svc.pushKey());
+      case "pushon": return send(await svc.pushOn(b.game, b.name, b.sub));
+      case "pushoff": return send(await svc.pushOff(b.endpoint));
       case "prep": return send(await svc.prep(b.game));
       case "tick": return send(await svc.tick());
       default: return send({ error: "Unknown request." }, 400);

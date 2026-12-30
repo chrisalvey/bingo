@@ -276,6 +276,13 @@ const started = (g, w) => g.state !== "pre" && g.period >= WIN[w][0];
 
 export function settle(props, g) {
   return props.map((p) => {
+    const r = settleOne(p, g);
+    if (r.st === "dead") return { ...r, at: (p.st === "dead" && p.at) || g.asOf }; // remember when it died
+    return r.st === "hit" && !r.at ? { ...r, at: g.asOf } : r;
+  });
+}
+function settleOne(p, g) {
+  {
     const [lo, hi] = WIN[p.w]; let cur = 0, at = null;
     if (p.kind === "ev") {
       for (const e of g.events) if (e.k === p.k && e.q >= lo && e.q <= hi && (!p.team || e.team === p.team) && (!p.y || e.y >= p.y)) { cur++; if (cur === p.n) at = e.at; }
@@ -297,7 +304,7 @@ export function settle(props, g) {
     if (g.state === "pre") return { ...p, cur: 0, st: "open", at: null };
     if (cur >= p.n) return { ...p, cur, st: "hit", at: at || p.at || g.asOf };
     return { ...p, cur, at: null, st: over(g, p.w) ? "dead" : "open" };
-  });
+  }
 }
 // At the exact moment of halftime the box score is still a first-half total.
 const lateCheck = (p, g) => (g.halftime && (g.players[p.pid]?.[p.stat] || 0) >= p.n ? "hit" : "dead");
@@ -350,6 +357,8 @@ export const PATTERNS = [
   { type: "full", id: "full", name: "Full card", pts: 100, cells: Array.from({ length: 25 }, (_, i) => i) },
 ];
 export const FIRST_BONUS = 3;
+// Star square bonus: the less likely the square, the more it pays.
+export const starPts = (p) => Math.min(25, Math.max(4, Math.round(4 / p.p)));
 
 // cards: [{key, name, squares:[id], joined_at}] -> same order, with score and patterns.
 export function scoreCards(cards, props) {
@@ -368,6 +377,7 @@ export function scoreCards(cards, props) {
   for (const c of out) {
     c.firsts = [...new Set(c.pats.filter((p) => p.done && p.at === first[p.type]).map((p) => p.type))];
     c.score = c.hits + c.pats.filter((p) => p.done).reduce((s, p) => s + p.pts, 0) + c.firsts.length * FIRST_BONUS;
+    const s = by.get(c.star); c.starHit = s?.st === "hit"; if (c.starHit) c.score += starPts(s);
   }
   return out;
 }
