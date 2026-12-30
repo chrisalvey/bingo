@@ -140,7 +140,7 @@ const fail = (el, m) => { $(el).textContent = m || ""; $(el).hidden = !m; };
 
 /* ---- game list ---- */
 async function home() {
-  clearTimeout(timer); seq++; game = null; cur = null; $("home").hidden = false; $("play").hidden = true; document.title = "Football Bingo";
+  clearTimeout(timer); clearTimeout(ct); ct = 0; calls = []; seq++; game = null; cur = null; $("home").hidden = false; $("play").hidden = true; document.title = "Football Bingo";
   try { const r = await api({ action: "games" }); list = r.games; fillNames(r.people); draw(); } catch (e) { $("games").innerHTML = `<div class="err" style="margin-top:20px">${esc(e.message)}</div><button class="ghost" id="retry">Try again</button>`; $("retry").onclick = home; }
 }
 function draw() {
@@ -217,8 +217,23 @@ function squares(me, dfs, old, tappable = true) {
     const label = st === "hit" ? "filled" : st === "dead" ? "missed" : "still open";
     return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}"` : ""}><b${/\S{10}/.test(d.t) ? ' class="lw"' : /\S{9}/.test(d.t) ? ' class="mw"' : ""}>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
 }
+// Pop-ups wait their turn, so two bingos on one play both get seen.
+let calls = [], ct = 0;
+function announce(m) { calls.push(m); if (!ct) nextCall(); }
+function nextCall() { ct = 0; if (!calls.length) return; toast(calls.shift()); ct = setTimeout(nextCall, 4900); }
+const GOT = { line: "a line", diag: "a diagonal", corners: "four corners", plus: "the plus sign", x: "the big X", frame: "the outer frame", full: "a full card" };
+// Other players who just landed a kind of pattern they didn't have before.
+function newKinds(was, now, mine) {
+  const old = new Map(was.map((b) => [b.name, new Set(b.pats.map((p) => PT[p].type))])), out = [];
+  for (const b of now) {
+    if (b.name === mine || !old.has(b.name)) continue;
+    const got = {}; for (const p of b.pats) if (!old.get(b.name).has(PT[p].type)) got[PT[p].type] = PT[p].pts;
+    const k = Object.keys(got).sort((x, y) => got[y] - got[x]); if (k.length) out.push({ pts: got[k[0]], t: `${b.name} got ${names(k.map((x) => GOT[x]))}!` });
+  }
+  return out.sort((a, b) => b.pts - a.pts).slice(0, 3).map((o) => o.t);
+}
 function show(r) {
-  const old = cur?.me, i = r.info, me = r.me; cur = r;
+  const old = cur?.me, oldBoard = cur?.board, i = r.info, me = r.me; cur = r;
   $("sb").innerHTML = `<div class="tm">${img(i.away)}${esc(i.away.abbr)}<i>${i.away.score}</i></div><div class="ck">${i.state === "in" ? (i.halftime ? "<b>Halftime</b>" : `<b>${i.period > 4 ? "OT" : "Q" + i.period}</b>${esc(i.clock)}`) : i.state === "post" ? `<b>${i.called ? "Called off" : "Final"}</b>` : `<b>Kickoff</b>${esc(when(r.kickoff))}`}</div><div class="tm">${img(i.home)}${esc(i.home.abbr)}<i>${i.home.score}</i></div>`;
   document.title = `${i.away.abbr} ${i.away.score}, ${i.home.abbr} ${i.home.score} | Football Bingo`;
   $("cname").textContent = me.name; $("cscore").textContent = me.score; $("grid").innerHTML = squares(me, defs, old);
@@ -240,7 +255,8 @@ function show(r) {
   $("feed").innerHTML = r.feed.map((f, n) => `<li class="${f.k}"><div><b>${f.k === "hit" ? "" : esc(f.who[0]) + ": "}${esc(f.t)}</b><small>${esc(f.s)}${f.k === "hit" ? ` · ${esc(f.who.slice(0, 4).join(", "))}${f.who.length > 4 ? ` and ${f.who.length - 4} more` : ""}` : ""}</small></div>${f.k === "hit" ? "" : `<div class="rx">${EMOJI.map((e) => { const [c, m] = f.r[e] || [0, false]; return `<button data-n="${n}" data-e="${e}" aria-pressed="${m}" aria-label="React ${e}${c ? `, ${c}` : ""}">${e}${c ? " " + c : ""}</button>`; }).join("")}</div>`}</li>`).join("");
   const sig = r.chat.map((m) => m.id).join(); if (sig !== $("chat").dataset.sig) { $("chat").dataset.sig = sig; $("chat").innerHTML = r.chat.map((m) => `<li><b>${esc(m.name)}</b> ${esc(m.body)}<time>${esc(new Date(m.at).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }))}</time></li>`).join("") || `<li class="dim">Nobody has said anything yet.</li>`; $("chat").scrollTop = 1e6; }
   if (old) { const was = new Set(old.pats.filter((p) => p.done).map((p) => p.id)), now = me.pats.filter((p) => p.done && !was.has(p.id)).sort((a, b) => PT[b.id].pts - PT[a.id].pts);
-    if (now.length) { toast(`Bingo! ${now.map((p) => PT[p.id].name).join(" + ")}, +${now.reduce((s, p) => s + PT[p.id].pts, 0)}`); navigator.vibrate?.([80, 60, 160]); } }
+    if (now.length) { announce(`Bingo! ${now.map((p) => PT[p.id].name).join(" + ")}, +${now.reduce((s, p) => s + PT[p.id].pts, 0)}`); navigator.vibrate?.([80, 60, 160]); }
+    for (const t of newKinds(oldBoard, r.board, me.name)) announce(t); }
 }
 function pats(ids) { const c = {}; for (const i of ids) c[PT[i].type] = (c[PT[i].type] || 0) + 1; const N = { line: ["line", "lines"], diag: ["diagonal", "diagonals"], corners: ["corners"], plus: ["plus"], x: ["X"], frame: ["frame"], full: ["full card"] };
   return Object.entries(c).map(([k, n]) => ", " + (N[k][1] ? `${n} ${N[k][n > 1 ? 1 : 0]}` : N[k][0])).join(""); }
@@ -331,6 +347,7 @@ const FAQ = [
     ["Does overtime count?", "Yes for Any time and 2nd half squares. No for Q4 squares."],
     ["What counts as a flag?", "Penalties that are accepted. Declined penalties don't count."]]],
   ["Scoring", [
+    ["Will I know when someone else gets a bingo?", "Yes. While your card is open, a message pops up the first time another player gets each kind, like their first diagonal. Every bingo is also listed under your card."],
     ["Does the game end at the first bingo?", "No. Keep playing until the final whistle. Most points wins."],
     ["Can one square count for more than one pattern?", "Yes. A corner can help a row, a column, a diagonal and four corners all at once."],
     ["Has anyone ever filled a whole card?", "It's possible, but expect it about once in every thousand cards."],
