@@ -200,7 +200,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     let cards = await cardsOf(id);
     if (!cards.some((c) => c.key === key)) {
       if (row.info.state === "post") throw new Oops("That game is already over.");
-      const squares = deal(row.props, rnd);
+      const squares = deal(row.props, rnd, row.info);
       if (!squares) throw new Oops("It's too late to join this one. Not enough props are still undecided.");
       await store.addCard(id, { first: who.first, last: who.last, name: fullName(who), key }, squares, iso(now()));
       cards = await cardsOf(id);

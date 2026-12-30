@@ -329,7 +329,8 @@ export const TIERS = { easy: [0.8, 1], mid: [0.55, 0.8], hard: [0, 0.55] };
 export const MIX = { easy: 13, mid: 8, hard: 3 };
 function shuffle(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-export function deal(props, rnd = Math.random) {
+// Pass the live game info for late joiners, so squares with almost no chance left are used only to fill gaps.
+export function deal(props, rnd = Math.random, info = { state: "pre" }) {
   const open = shuffle(props.filter((p) => p.st === "open"), rnd);
   if (open.length < 24) return null;
   const pick = [], used = new Set(), grp = {}, who = {}; let players = 0;
@@ -345,12 +346,12 @@ export function deal(props, rnd = Math.random) {
   };
   for (const [tier, n] of Object.entries(MIX)) {
     const [lo, hi] = TIERS[tier]; let c = 0;
-    const pool = open.filter((p) => p.p >= lo && p.p < hi);
+    const pool = open.filter((p) => p.p >= lo && p.p < hi && hopeful(p, info));
     // Alternate player and game props so every card has both.
     const a = pool.filter((p) => p.who), b = pool.filter((p) => !p.who);
     while (c < n && (a.length || b.length)) { const src = (c % 2 && a.length) || !b.length ? a : b; if (take(src.pop(), true)) c++; }
   }
-  for (const strict of [true, false]) for (const p of [...open].sort((x, y) => y.p - x.p)) { if (pick.length >= 24) break; take(p, strict); }
+  for (const strict of [true, false]) for (const p of [...open].sort((x, y) => liveChance(y, info) - liveChance(x, info))) { if (pick.length >= 24) break; take(p, strict); }
   const ids = shuffle(pick.slice(0, 24).map((p) => p.id), rnd);
   ids.splice(12, 0, "FREE");
   return ids;
