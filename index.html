@@ -71,6 +71,7 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
 .star{position:absolute;top:0;right:0;width:20px;height:20px;border-radius:0 5px 0 9px;background:var(--gold);display:grid;place-items:center}.star svg{width:13px;height:13px}
 .sq.dead .star{opacity:.5}
 .tip{background:var(--gold);color:var(--ink);border-radius:10px;padding:9px 14px;margin:0 0 8px;font-weight:600;line-height:1.25}
+.link{background:none;border:0;padding:10px 0;margin:-10px 0;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .recap{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;margin:0 0 10px}.recap h2{margin:0 0 6px;font-size:27px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.recap p{margin:0 0 5px;font-size:18px}.recap .btn{width:100%;margin-top:8px}
 .say{display:flex;gap:8px}.say input{height:48px;font-size:18px;min-width:0}.say .btn{flex:none}
 .chat{list-style:none;margin:0 0 10px;padding:0;max-height:260px;overflow:auto}.chat li{padding:4px 2px;overflow-wrap:anywhere}.chat b{color:var(--gold);font-weight:700}.chat time{color:var(--dim);font-size:14px;margin-left:6px}
@@ -214,7 +215,7 @@ function show(r) {
   $("fresh").textContent = "Updated " + new Date(r.updated).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" }) + " CT";
   const until = me.editUntil - Date.now(), late = me.editUntil > Date.parse(r.kickoff) + 1000, by = late ? `for the next ${Math.max(1, Math.ceil(until / 60000))} min` : "until kickoff";
   $("tip").hidden = !me.edit || !!(me.star && me.swapped);
-  $("tip").textContent = !me.star ? `Tap a square to make it your star for bonus points${me.swapped ? "" : ", or to swap it"}. Open ${by}.` : `Your star is set. You still have one swap, open ${by}.`;
+  $("tip").innerHTML = (!me.star ? `Tap a square to make it your star for bonus points${me.swapped ? "" : ", or to swap it"}. Open ${by}.` : `Your star is set. You still have one swap, open ${by}.`) + ' <button class="link" data-rules="star">How stars and swaps work</button>';
   $("recap").hidden = !r.recap; if (r.recap) $("recap").innerHTML = recapHtml(r.recap);
   const near = {};
   if (i.state !== "post") for (const p of me.pats) if (!p.done && !p.dead && p.left === 1) { const c = PT[p.id].cells.find((x) => me.sq[x][0] !== "hit"); (near[c] ||= []).push(PT[p.id]); }
@@ -260,7 +261,7 @@ async function overall(scope) {
   try { const r = await api({ action: "overall", scope }); h = r.list.length ? `<ul class="list">${r.list.map((p) => `<li><span class="rk">${p.rank}</span><div><b>${esc(p.name)}</b><small>${p.games} ${p.games === 1 ? "game" : "games"}, ${p.wins} ${p.wins === 1 ? "win" : "wins"}, best ${p.best}</small></div><span class="r">${p.score}</span></li>`).join("")}</ul><p style="margin-top:12px">Every game you play adds to your total.${r.live ? " Includes games still being played." : ""}${scope === "week" ? " Weeks run Tuesday through Monday." : ""}</p>` : `<p>No scores yet. They show up once a game kicks off.</p>`; } catch (x) { h = `<p>${esc(x.message)}</p>`; }
   if (my === overall.n && $("dlg").open && $("dbody").querySelector(".seg")) open(seg + h);
 }
-document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); else if (e.target.closest("[data-rules]")) rules(); else if (e.target.closest("[data-faq]")) faq(); });
+document.addEventListener("click", (e) => { if (e.target.closest("[data-overall]")) overall("week"); else if (e.target.closest("[data-rules]")) { rules(); if (e.target.closest("[data-rules=star]")) $("hstar").scrollIntoView(); } else if (e.target.closest("[data-faq]")) faq(); });
 
 /* ---- phone alerts ---- */
 const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -327,7 +328,7 @@ const FAQ = [
 const faq = () => open(`<h3>FAQ</h3>${FAQ.map(([t, qs]) => `<h4>${t}</h4>${qs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}`).join("")}`);
 const rules = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
   open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr><tr><td>Your star square, if it fills</td><td>+4 to 25</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
-<h4>Star and swap</h4><p>Before kickoff, tap a square to make it your star. The less likely it is, the more it pays. You can change your star until kickoff. You can also swap one square per game for a random one. If you join late, you get 5 minutes to do both.</p>
+<h4 id="hstar">Star and swap</h4><p>Before kickoff, tap a square to make it your star. The less likely it is, the more it pays. You can change your star until kickoff. You can also swap one square per game for a random one. If you join late, you get 5 minutes to do both.</p>
 <h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same first and last name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
 <h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you only get props that are still undecided.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
