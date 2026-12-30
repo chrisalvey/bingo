@@ -59,6 +59,7 @@ input{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper)
 .row{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
 dialog{border:0;border-radius:14px;background:var(--paper);color:var(--ink);padding:18px;width:min(440px,calc(100vw - 24px));max-height:88dvh;overflow:auto}dialog::backdrop{background:#04100acc}
 dialog .grid{margin:0 -8px}dialog .sq b{font-size:clamp(11px,3.3vw,16px)}dialog h3{margin:0 0 6px;font-size:25px;line-height:1.1;font-weight:800;overflow-wrap:anywhere}dialog .btn{width:100%;margin-top:14px}dialog p{font-size:18px}
+dialog h4{margin:18px 0 4px;font-size:20px;font-weight:800}dialog ul{margin:0;padding-left:20px;font-size:18px}dialog li{margin:0 0 5px}
 table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border-bottom:1px solid var(--rule)}td:last-child{text-align:right;font-weight:800;white-space:nowrap;padding-left:12px}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-160%);background:var(--gold);color:var(--ink);font-weight:800;font-size:21px;border-radius:12px;padding:12px 20px;transition:transform .3s;width:max-content;max-width:calc(100vw - 24px);text-align:center;visibility:hidden}
 #toast.on{transform:translate(-50%,0);visibility:visible}
@@ -69,7 +70,7 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
 <main>
   <section id="home">
     <h1>Football Bingo</h1>
-    <p class="dim">Pick a game, get a card, watch it fill itself.</p>
+    <p class="dim">Pick a game, get a card, watch it fill itself. Play as many games as you like.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="20" autocomplete="nickname" autocapitalize="words" placeholder="Same name every time" enterkeyhint="done">
     <div id="herr" class="err" role="alert" hidden></div>
@@ -83,7 +84,7 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
     <div id="nextw"><h2>One square away</h2><ul class="list" id="next"></ul></div>
     <h2>Standings</h2><ul class="list" id="board"></ul>
     <div id="feedw"><h2>Just happened</h2><ul class="list" id="feed"></ul></div>
-    <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="rules">How scoring works</button><button class="ghost" id="leave">Other games</button></div>
+    <div class="row"><button class="btn" id="share">Invite friends</button><button class="ghost" id="rules">How to play</button><button class="ghost" id="leave">Other games</button></div>
   </section>
 </main>
 <dialog id="dlg"><div id="dbody"></div><button class="btn" id="dclose">Close</button></dialog>
@@ -105,6 +106,7 @@ async function api(body) {
 const img = (t) => (/^https:\/\/a\.espncdn\.com\//.test(t.logo || "") ? `<img src="${esc(t.logo)}" alt="" onerror="this.remove()">` : "");
 const TZ = "America/Chicago"; // every time in the app is shown in Central
 const when = (k) => new Date(k).toLocaleString("en-US", { timeZone: TZ, weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }) + " CT";
+const mine = () => mem.get("mine").split(",").filter(Boolean); // games this phone has a card for
 const clockOf = (k) => new Date(k).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }) + " CT";
 const dayOf = (k) => new Date(k).toLocaleDateString("en-US", { timeZone: TZ, weekday: "long", month: "long", day: "numeric" });
 const fail = (el, m) => { $(el).textContent = m || ""; $(el).hidden = !m; };
@@ -115,7 +117,7 @@ async function home() {
   try { list = (await api({ action: "games" })).games; draw(); } catch (e) { $("games").innerHTML = `<div class="err" style="margin-top:20px">${esc(e.message)}</div><button class="ghost" id="retry">Try again</button>`; $("retry").onclick = home; }
 }
 function draw() {
-  const want = location.hash.slice(1), row = (g) => `<button class="g" data-id="${esc(g.id)}" ${g.open ? "" : "disabled"}><div><b>${esc(g.away.abbr)} at ${esc(g.home.abbr)}</b><span>${esc(g.note || g.league)}</span></div><div class="r">${g.state === "pre" ? `<b>${esc(clockOf(g.kickoff))}</b><span>${g.open ? "Cards open" : "Opens 4 days before"}</span>` : `<b>${g.away.score}–${g.home.score}</b><span class="${g.state === "in" ? "live" : ""}">${esc(g.detail)}</span>`}</div></button>`;
+  const want = location.hash.slice(1), row = (g) => `<button class="g" data-id="${esc(g.id)}" ${g.open || mine().includes(g.id) ? "" : "disabled"}><div><b>${esc(g.away.abbr)} at ${esc(g.home.abbr)}</b><span>${esc(g.note || g.league)}</span></div><div class="r">${g.state === "pre" ? `<b>${esc(clockOf(g.kickoff))}</b><span>${mine().includes(g.id) ? "You have a card" : g.open ? "Cards open" : "Opens 4 days before"}</span>` : `<b>${g.away.score}–${g.home.score}</b><span class="${g.state === "in" ? "live" : ""}">${esc(g.detail)}${mine().includes(g.id) ? " · Your card" : ""}</span>`}</div></button>`;
   const sec = (t, a) => (a.length ? `<h2>${t}</h2>${a.map(row).join("")}` : "");
   const inv = list.filter((g) => g.id === want && g.open), rest = list.filter((g) => !inv.includes(g));
   const pre = rest.filter((g) => g.state === "pre"), days = [...new Set(pre.map((g) => dayOf(g.kickoff)))];
@@ -130,7 +132,7 @@ async function join(id) {
   try { const r = await api({ action: "join", game: id, name: n }); enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
 }
 function enter(r) {
-  game = r.game; name = r.me.name; mem.set("name", name); mem.set("game", game); defs = r.defs; cur = null;
+  game = r.game; name = r.me.name; mem.set("name", name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
   history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan();
 }
 
@@ -187,7 +189,11 @@ $("board").onclick = async (e) => { const b = e.target.closest(".who"); if (!b) 
   open(`<h3>${esc(n)}</h3><p>Loading card…</p>`);
   try { const r = await api({ action: "state", game, name: n, full: true }); if ($("dlg").open) open(`<h3>${esc(n)}, ${r.me.score} pts</h3><div class="grid">${squares(r.me, r.defs, null, false)}</div>`); } catch (x) { open(`<h3>${esc(n)}</h3><p>${esc(x.message)}</p>`); } };
 $("rules").onclick = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
-  open(`<h3>How scoring works</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins.</p>`); };
+  open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
+<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. Tap <b>Other games</b> to switch. Use the same name every time and your cards will be waiting.</p>
+<h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
+<h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you only get props that are still undecided.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
+<h4>Reading your card</h4><ul><li><b>Pink:</b> filled. <b>Gray:</b> missed.</li><li><b>Solid green outline:</b> part of a finished pattern.</li><li><b>Dashed green outline:</b> one square away from a pattern.</li><li><b>Green bar:</b> progress toward the number.</li></ul>`); };
 $("share").onclick = async () => { const url = location.origin + location.pathname + "#" + game, text = `Football Bingo: ${cur.info.away.abbr} at ${cur.info.home.abbr}. Grab a card!`;
   try { if (navigator.share) await navigator.share({ title: "Football Bingo", text, url }); else { await navigator.clipboard.writeText(url); toast("Link copied"); } } catch (e) { if (e.name !== "AbortError") open(`<h3>Invite link</h3><p style="overflow-wrap:anywhere">${esc(url)}</p>`); } };
 $("leave").onclick = () => { mem.set("game", ""); history.replaceState(null, "", location.pathname); home(); };
