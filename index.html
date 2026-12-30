@@ -97,6 +97,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
   <section id="play" hidden>
     <div class="sb" id="sb"></div>
     <div id="perr" class="err" role="status" hidden></div>
+    <div id="slow" class="tip" role="status" hidden>Live updates are delayed. Your squares will catch up.</div>
     <div id="recap" class="recap" hidden></div>
     <div id="tip" class="tip" hidden></div>
     <div class="card"><div class="top"><span id="cname"></span><span><b id="cscore"></b> pts</span></div><button class="link" id="left" data-rules="swap" hidden></button><div class="grid" id="grid"></div></div>
@@ -214,6 +215,8 @@ function show(r) {
   $("tally").textContent = `${me.hits} filled, ${me.dead} missed, ${24 - me.hits - me.dead} open`;
   $("fresh").textContent = "Updated " + new Date(r.updated).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", second: "2-digit" }) + " CT";
   const n = me.swaps || 0, sw = `${n} swap${n === 1 ? "" : "s"}`; $("left").hidden = !n || n === SWAPS; $("left").textContent = `${sw} left`;
+  // Uses the server's clock, so a phone with the wrong time can't set this off.
+  $("slow").hidden = i.state === "post" || Date.parse(r.now) < Date.parse(r.kickoff) || !(Date.parse(r.now) - Date.parse(r.updated) > 120000);
   $("tip").hidden = n !== SWAPS;
   $("tip").innerHTML = `You have ${sw}. Tap any open square to trade it for a random one. <button class="link" data-rules="swap">How swaps work</button>`;
   $("recap").hidden = !r.recap; if (r.recap) $("recap").innerHTML = recapHtml(r.recap);
@@ -312,6 +315,7 @@ const FAQ = [
     ["My player isn't playing. What happens?", "After kickoff, those squares stay on your card and will be missed. College games may not list injuries, so it's more likely there."]]],
   ["During the game", [
     ["The play happened. Why hasn't my square filled?", "The app checks for new plays about every 20 seconds, and the live feed can run behind. Give it a minute or two. Some stats, like yards and catches, can take a little longer."],
+    ["What does \"Live updates are delayed\" mean?", "The live feed hasn't answered for a couple of minutes. Nothing is lost. When it comes back, your card catches up on every play it missed."],
     ["Why did my square fill before I saw the play?", "Streaming can run behind the live feed. If you hate spoilers, turn off alerts and check your card at commercials."],
     ["Why did a filled square open back up?", "A play was overturned or a stat was corrected. Your card always follows the latest official numbers."],
     ["Does overtime count?", "Yes for Any time and 2nd half squares. No for Q4 squares."],

@@ -169,7 +169,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const scored = scoreCards(cards, row.props).sort((a, b) => b.score - a.score || b.hits - a.hits || a.name.localeCompare(b.name));
     const by = new Map(row.props.map((p) => [p.id, p])), me = scored.find((c) => c.key === key);
     const rank = (c) => 1 + scored.filter((o) => o.score > c.score).length;
-    const out = { game: row.id, info: row.info, kickoff: row.kickoff, updated: row.updated_at,
+    const out = { game: row.id, info: row.info, kickoff: row.kickoff, updated: row.updated_at, now: iso(now()),
       board: scored.map((c) => ({ name: c.name, score: c.score, hits: c.hits, dead: c.dead, rank: rank(c), firsts: c.firsts, pats: c.pats.filter((p) => p.done).map((p) => p.id) })) };
     let nMiss = 0, nHit = 0;
     out.feed = events(row, scored).filter((e) => (e.k === "miss" ? ++nMiss <= 4 : e.k === "hit" ? ++nHit <= 8 : true)).slice(0, 14).map((e) => {
