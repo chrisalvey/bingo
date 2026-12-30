@@ -1,6 +1,6 @@
 // Game flow: list games, join, refresh from ESPN, build replies for the phone app.
 // The database (store) and the network (espn) are passed in, so this runs in tests too.
-import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, liveChance, hopeful, absent, ahead, SWAPS, PATTERNS } from "./engine.js";
+import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, liveChance, hopeful, absent, ahead, points, firstsIn, SWAPS, PATTERNS } from "./engine.js";
 import { okEndpoint } from "./push.js";
 import { keyOf, fullName, tidy, displays, closest } from "./names.js";
 
@@ -96,7 +96,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
   function news(row, scored, c) {
     const seen = new Set(c.notified || []), fresh = [], bits = [];
     const done = c.pats.filter((p) => p.done && !seen.has(p.id)), over = row.info.state === "post";
-    if (done.length) { fresh.push(...done.map((p) => p.id)); bits.push(`Bingo! ${done.map((p) => p.name).join(" + ")}, +${done.reduce((s, p) => s + p.pts, 0)}`); }
+    if (done.length) { fresh.push(...done.map((p) => p.id)); bits.push(`Bingo! ${done.map((p) => p.name).join(" + ")}, ${points(done.reduce((s, p) => s + p.pts, 0), firstsIn(c, done))}`); }
     if (!over) {
       const line = c.pats.some((p) => p.type === "line" && p.done), by = new Map(row.props.map((p) => [p.id, p]));
       const near = c.pats.filter((p) => !p.done && !p.dead && p.left === 1 && !seen.has("~" + p.id) && (p.pts >= 8 || (!line && !seen.has("~line")))).sort((a, b) => b.pts - a.pts);
@@ -160,7 +160,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
         if (p.done) (at[p.at] ||= []).push(p);
         else if (p.dead && p.left === 1) { const id = c.squares[PT[p.id].cells.find((i) => by.has(c.squares[i]) && by.get(c.squares[i]).st === "dead")]; if (id) (lost[id] ||= []).push(p); }
       }
-      for (const [t, ps] of Object.entries(at)) out.push({ k: "bingo", ref: `b:${c.id}:${ps.map((p) => p.id).join("+")}`, t: `Bingo! ${ps.map((p) => p.name).join(" + ")}`, s: "+" + ps.reduce((n, p) => n + p.pts, 0), at: +t, who: [c.name] });
+      for (const [t, ps] of Object.entries(at)) out.push({ k: "bingo", ref: `b:${c.id}:${ps.map((p) => p.id).join("+")}`, t: `Bingo! ${ps.map((p) => p.name).join(" + ")}`, s: points(ps.reduce((n, p) => n + p.pts, 0), firstsIn(c, ps)), at: +t, who: [c.name] });
       for (const [id, ps] of Object.entries(lost)) out.push({ k: "miss", ref: `m:${c.id}:${id}`, t: `${by.get(id).t} missed`, s: `Cost ${ps.map((p) => p.name.toLowerCase()).join(", ")}`, at: ms(by.get(id).at) || 0, who: [c.name] });
     }
     const o = { bingo: 0, miss: 1, hit: 2 };

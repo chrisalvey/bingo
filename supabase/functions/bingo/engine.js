@@ -389,6 +389,12 @@ export const PATTERNS = [
   { type: "full", id: "full", name: "Full card", pts: 100, cells: Array.from({ length: 25 }, (_, i) => i) },
 ];
 export const FIRST_BONUS = 3;
+export const KINDS = { line: "line", diag: "diagonal", corners: "four corners", plus: "plus sign", x: "big X", frame: "outer frame", full: "full card" };
+const listed = (a) => (a.length < 3 ? a.join(" and ") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
+// "+5, and +3 for the first line"
+export const points = (pts, firsts) => `+${pts}${firsts.length ? `, and +${firsts.length * FIRST_BONUS} for the first ${listed(firsts.map((t) => KINDS[t]))}` : ""}`;
+// Which first bonuses a player earned with these patterns.
+export const firstsIn = (c, ps) => (c.firsts || []).filter((t) => ps.some((p) => p.type === t && p.at === Math.min(...c.pats.filter((q) => q.done && q.type === t).map((q) => q.at))));
 // Swaps each player gets per game.
 export const SWAPS = 3;
 

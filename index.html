@@ -75,7 +75,8 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
 .link{background:none;border:0;padding:10px 0;margin:-10px 0;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .recap{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;margin:0 0 10px}.recap h2{margin:0 0 6px;font-size:27px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.recap p{margin:0 0 5px;font-size:18px}.recap .btn{width:100%;margin-top:8px}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:14px 0 0;font-size:19px;line-height:1.2}.facts dt{color:#59605a}.facts dd{margin:0;font-weight:700;text-align:right}.facts .pbar{grid-column:1/-1;height:10px;border-radius:5px;background:#e2dfd0;overflow:hidden}.pbar i{display:block;height:100%;background:#5a9b78}.pbar.hit i{background:var(--dab2)}.pbar.dead i{background:#a5a292}
-.hrow{display:flex;justify-content:space-between;align-items:center}.hrow .link{font-size:17px}
+.hrow{display:flex;justify-content:space-between;align-items:center}.hrow .link{font-size:17px}.hrow span{color:var(--gold)}
+.firsts{list-style:none;margin:0;padding:0;font-size:18px;line-height:1.2}.firsts li{display:flex;gap:14px;justify-content:space-between;padding:6px 2px;border-bottom:1px solid var(--line)}.firsts li:last-child{border:0}.firsts b{font-weight:700;text-align:right;overflow-wrap:anywhere}.firsts .open{color:var(--dim);font-weight:500}.firsts .me{color:var(--gold)}
 .qr{width:min(250px,70vw);aspect-ratio:1;margin:14px auto 8px;background:#fff;border-radius:12px;display:grid;place-items:center;overflow:hidden}.qr svg{width:100%;height:100%;display:block}dialog .url{font-size:16px;color:#59605a;overflow-wrap:anywhere;margin:0}
 .say{display:flex;gap:8px}.say input{height:48px;font-size:18px;min-width:0}.say .btn{flex:none}
 .chat{list-style:none;margin:8px 0 0;padding:0}.chat li{padding:4px 2px;overflow-wrap:anywhere}.chat b{color:var(--gold);font-weight:700}.chat time{color:var(--dim);font-size:14px;margin-left:6px}
@@ -111,6 +112,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
     <div class="card"><div class="top"><span id="cname"></span><span><b id="cscore"></b> pts</span></div><button class="link" id="left" data-rules="swap" hidden></button><div class="grid" id="grid"></div></div>
     <div class="key"><span id="tally"></span><span id="fresh"></span></div>
     <div id="nextw"><h2>One square away</h2><ul class="list" id="next"></ul></div>
+    <h2 class="hrow">First to get it<span>+3 each</span></h2><ul class="firsts" id="firsts"></ul>
     <h2 class="hrow">Standings<button class="link" data-invite>Invite friends</button></h2><ul class="list" id="board"></ul>
     <h2><button class="fold" data-fold="chat" aria-controls="chatb">Trash talk<span></span></button></h2>
     <div id="chatb"><form class="say" id="say"><input id="msg" maxlength="140" aria-label="Message" placeholder="Say something" autocomplete="off" enterkeyhint="send"><button class="btn">Send</button></form><ul class="chat" id="chat"></ul><button class="link more" data-more="chat" hidden></button></div>
@@ -122,7 +124,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
 <dialog id="dlg"><div id="dbody"></div><button class="btn second" id="dclose">Close</button></dialog>
 <div id="toast" role="status"></div>
 <script type="module">
-import { PATTERNS, FIRST_BONUS, SWAPS, liveChance } from "./supabase/functions/bingo/engine.js";
+import { PATTERNS, FIRST_BONUS, KINDS, points, SWAPS, liveChance } from "./supabase/functions/bingo/engine.js";
 import { keyOf, fullName, tidy } from "./supabase/functions/bingo/names.js";
 const API = "https://jkkfrcufnwabqylkyxrf.supabase.co/functions/v1/bingo";
 const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impra2ZyY3VmbndhYnF5bGt5eHJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg2Mjc3NzksImV4cCI6MjExNDIwMzc3OX0.HXqKVi_erEsth_eLRKFO1Lc68dzsYyUFFOk3XIvMtmw"; // public key, safe to ship
@@ -261,11 +263,13 @@ function nextCall() { ct = 0; if (!calls.length) return; toast(calls.shift()); c
 const GOT = { line: "a line", diag: "a diagonal", corners: "four corners", plus: "the plus sign", x: "the big X", frame: "the outer frame", full: "a full card" };
 // Other players who just landed a kind of pattern they didn't have before.
 function newKinds(was, now, mine) {
-  const old = new Map(was.map((b) => [b.name, new Set(b.pats.map((p) => PT[p].type))])), out = [];
+  const old = new Map(was.map((b) => [b.name, new Set(b.pats.map((p) => PT[p].type))])), claimed = new Set(was.flatMap((b) => b.firsts)), out = [];
   for (const b of now) {
     if (b.name === mine || !old.has(b.name)) continue;
+    const won = b.firsts.filter((t) => !claimed.has(t)); // nobody had it a moment ago
+    if (won.length) out.push({ pts: 1000 + PATTERNS.find((p) => p.type === won[0]).pts, t: `${b.name} got the first ${names(won.map((t) => KINDS[t]))}! +${won.length * FIRST_BONUS} bonus` });
     const got = {}; for (const p of b.pats) if (!old.get(b.name).has(PT[p].type)) got[PT[p].type] = PT[p].pts;
-    const k = Object.keys(got).sort((x, y) => got[y] - got[x]); if (k.length) out.push({ pts: got[k[0]], t: `${b.name} got ${names(k.map((x) => GOT[x]))}!` });
+    for (const t of won) delete got[t]; const k = Object.keys(got).sort((x, y) => got[y] - got[x]); if (k.length) out.push({ pts: got[k[0]], t: `${b.name} got ${names(k.map((x) => GOT[x]))}!` });
   }
   return out.sort((a, b) => b.pts - a.pts).slice(0, 3).map((o) => o.t);
 }
@@ -287,12 +291,15 @@ function show(r) {
   const near = {};
   if (i.state !== "post") for (const p of me.pats) if (!p.done && !p.dead && p.left === 1) { const c = PT[p.id].cells.find((x) => me.sq[x][0] !== "hit"); (near[c] ||= []).push(PT[p.id]); }
   const sum = (a) => a.reduce((t, p) => t + p.pts, 0), nx = Object.entries(near).sort((a, b) => sum(b[1]) - sum(a[1])).slice(0, 5);
+  const taken = new Set(r.board.flatMap((b) => b.firsts)), bonus = (ps) => new Set(ps.map((p) => p.type).filter((t) => !taken.has(t))).size * FIRST_BONUS;
+  $("firsts").innerHTML = Object.entries(KINDS).map(([t, k]) => { const who = r.board.filter((b) => b.firsts.includes(t)).map((b) => b.name);
+    return `<li>${k[0].toUpperCase() + k.slice(1)}<b class="${!who.length ? "open" : who.includes(me.name) ? "me" : ""}">${who.length ? esc(names(who)) : i.state === "post" ? "Nobody" : "Still open"}</b></li>`; }).join("");
   $("nextw").hidden = !nx.length;
-  $("next").innerHTML = nx.map(([c, ps]) => { const d = defs[me.ids[c]]; return `<li><div><b>${esc(d.t)}</b><small>${esc(d.s)} · completes ${esc(ps.map((p) => p.name.toLowerCase().replace(" x", " X")).join(", "))}</small></div><span class="r">+${sum(ps)}</span></li>`; }).join("");
+  $("next").innerHTML = nx.map(([c, ps]) => { const d = defs[me.ids[c]]; return `<li><div><b>${esc(d.t)}</b><small>${esc(d.s)} · completes ${esc(ps.map((p) => p.name.toLowerCase().replace(" x", " X")).join(", "))}${bonus(ps) ? `, and +${bonus(ps)} if you're first` : ""}</small></div><span class="r">+${sum(ps)}</span></li>`; }).join("");
   $("board").innerHTML = r.board.map((b, n) => `<li class="${b.name === me.name ? "me" : ""}"><span class="rk">${b.rank}</span><button class="who" data-n="${n}"><b>${esc(b.name)}</b><small>${b.hits} squares${pats(b.pats)}</small></button><span class="r">${b.score}</span></li>`).join("");
   drawChat(); drawFeed();
   if (old) { const was = new Set(old.pats.filter((p) => p.done).map((p) => p.id)), now = me.pats.filter((p) => p.done && !was.has(p.id)).sort((a, b) => PT[b.id].pts - PT[a.id].pts);
-    if (now.length) { announce(`Bingo! ${now.map((p) => PT[p.id].name).join(" + ")}, +${now.reduce((s, p) => s + PT[p.id].pts, 0)}`); navigator.vibrate?.([80, 60, 160]); }
+    if (now.length) { announce(`Bingo! ${now.map((p) => PT[p.id].name).join(" + ")}, ${points(now.reduce((s, p) => s + PT[p.id].pts, 0), me.firsts.filter((t) => !old.firsts.includes(t)))}`); navigator.vibrate?.([80, 60, 160]); }
     for (const t of newKinds(oldBoard, r.board, me.name)) announce(t); }
 }
 function pats(ids) { const c = {}; for (const i of ids) c[PT[i].type] = (c[PT[i].type] || 0) + 1; const N = { line: ["line", "lines"], diag: ["diagonal", "diagonals"], corners: ["corners"], plus: ["plus"], x: ["X"], frame: ["frame"], full: ["full card"] };
@@ -404,6 +411,7 @@ const FAQ = [
     ["Does the game end at the first bingo?", "No. Keep playing until the final whistle. Most points wins."],
     ["Can one square count for more than one pattern?", "Yes. A corner can help a row, a column, a diagonal and four corners all at once."],
     ["Has anyone ever filled a whole card?", "It's possible, but expect it about once in every thousand cards."],
+    ["What is the first bonus?", "The first player in the game to get each kind of bingo, like a diagonal or four corners, earns 3 extra points. There are 7 to claim. First to get it, above the standings, shows who has each one."],
     ["What happens in a tie?", "You share the place, and you both get credit for the win. The one exception is two full cards with the same score: whoever filled theirs first wins."],
     ["How do the overall standings work?", "They add up your points from every game, so playing more games helps. Weeks run Tuesday through Monday. A win only counts when at least two people played."]]],
   ["Alerts", [
@@ -412,7 +420,7 @@ const FAQ = [
 ];
 const faq = () => open(`<h3>FAQ</h3>${FAQ.map(([t, qs]) => `<h4>${t}</h4>${qs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}`).join("")}`);
 const rules = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
-  open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
+  open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>Bonus for the first player to get each kind of bingo</td><td>+${FIRST_BONUS}</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place, unless both filled their whole card. Then whoever filled theirs first wins. <b>First to get it</b> on your card shows who claimed each bonus and what's still open. If two players get one on the same play, both get the bonus.</p>
 <h4 id="hswap">Swaps</h4><ul><li>You get <b>${SWAPS} swaps per game</b>. Use them any time until the game ends, even if you join late.</li><li>Tap any square that's still open to trade it for a random one. Filled squares stay, and missed squares can't be swapped.</li><li>The new square was about as likely as the old one before the game. Squares with almost no chance left are skipped, except in the last few minutes, when you get one of the best still available. You can't choose what you get or undo it.</li><li>Swaps are free. They never cost you points.</li></ul>
 <h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Choose the same name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
