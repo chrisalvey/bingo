@@ -16,6 +16,14 @@ const splitId = (id) => { const m = /^(nfl|cfb)-(\d{4,12})$/.exec(String(id || "
 
 export function makeService({ store, espn, push = null, now = () => Date.now(), rnd = Math.random }) {
   let list = null;
+  // Phones identify a player by "#id" from the name list. Older pages still send the full name.
+  const byId = async (tag) => { const p = (await store.people()).find((x) => "#" + x.id === tag); if (!p) throw new Oops("That name isn't on the list any more. Choose your name again."); return p; };
+  const whoIs = async (n) => (String(n || "").startsWith("#") ? (await byId(n)).key : myKey(n));
+  // The name list anyone can see: short names only.
+  async function roster() {
+    const all = await store.people(), d = displays(all);
+    return all.map((p) => ({ id: "#" + p.id, name: d.get(p.key) })).sort((a, b) => a.name.localeCompare(b.name));
+  }
   // Cards carry the short display name. Full names only ever go back to the player who typed them.
   const shown = async () => displays(await store.people());
   const cardsOf = async (id) => { const [c, d] = await Promise.all([store.cards(id), shown()]); return c.map((x) => ({ ...x, name: d.get(x.key) || "Player" })); };
@@ -184,8 +192,8 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     return out;
   }
 
-  async function join(id, first, last) {
-    const who = tidy(first, last); if (who.error) throw new Oops(who.error);
+  async function join(id, first, last, tag) {
+    const who = tag ? await byId(tag) : tidy(first, last); if (who.error) throw new Oops(who.error);
     const key = keyOf(fullName(who));
     let row = (await load(id)) || (await create(id));
     row = await refresh(row);
@@ -194,19 +202,20 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
       if (row.info.state === "post") throw new Oops("That game is already over.");
       const squares = deal(row.props, rnd);
       if (!squares) throw new Oops("It's too late to join this one. Not enough props are still undecided.");
-      await store.addCard(id, { ...who, name: fullName(who), key }, squares, iso(now()));
+      await store.addCard(id, { first: who.first, last: who.last, name: fullName(who), key }, squares, iso(now()));
       cards = await cardsOf(id);
     }
-    return { ...(await reply(row, cards, key, true)), full: fullName(who) };
+    const as = tag || "#" + (await store.people()).find((p) => p.key === key).id;
+    return { ...(await reply(row, cards, key, true)), as, ...(tag ? {} : { full: fullName(who) }) };
   }
   async function state(id, name, full) {
     let row = await load(id); if (!row) throw new Oops("Nobody has started this game yet.");
     row = await refresh(row);
-    return reply(row, await cardsOf(id), myKey(name), full);
+    return reply(row, await cardsOf(id), await whoIs(name), full);
   }
   /* ---------- things players do ---------- */
   async function mine(id, name) {
-    const row = await load(id), key = myKey(name); if (!row) throw new Oops("Nobody has started this game yet.");
+    const row = await load(id), key = await whoIs(name); if (!row) throw new Oops("Nobody has started this game yet.");
     const cards = await cardsOf(id), card = cards.find((c) => c.key === key); if (!card) throw new Oops("Get a card for this game first.");
     return { row, cards, card, key };
   }
@@ -287,5 +296,5 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const r = await Promise.allSettled(rows.map(refresh));
     return { games: rows.length, failed: r.filter((x) => x.status === "rejected").length };
   }
-  return { games, join, view, state, prep, tick, swap, say, react, overall, who, pushOn, pushOff, pushKey };
+  return { games, roster, join, view, state, prep, tick, swap, say, react, overall, who, pushOn, pushOff, pushKey };
 }

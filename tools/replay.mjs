@@ -15,7 +15,7 @@ export function memStore() {
     getGame: async (i) => cp(G.get(i)), insertGame: async (g) => { if (!G.has(g.id)) G.set(g.id, cp(g)); }, saveGame: async (g) => { G.set(g.id, { ...cp(g), claimed_at: G.get(g.id).claimed_at }); },
     claim: async (i, before, at) => { const g = G.get(i); if (g.claimed_at > before) return false; g.claimed_at = at; return true; }, active: async () => [...G.values()].filter((g) => !g.final).map(cp),
     cards: async (i) => C.filter((c) => c.game === i).map(cp), setCard: async (id, p) => Object.assign(C.find((c) => c.id === id), p),
-    addCard: async (game, { first, last, key }, squares, at) => { if (!P.some((p) => p.key === key)) P.push({ first, last, key }); if (!C.some((c) => c.game === game && c.key === key)) C.push({ id: C.length + 1, game, key, person_id: key, swaps: 0, notified: [], squares, joined_at: at }); } };
+    addCard: async (game, { first, last, key }, squares, at) => { if (!P.some((p) => p.key === key)) P.push({ id: "p" + P.length, first, last, key }); if (!C.some((c) => c.game === game && c.key === key)) C.push({ id: C.length + 1, game, key, person_id: key, swaps: 0, notified: [], squares, joined_at: at }); } };
 }
 // Cut a finished summary down to what ESPN would have shown at time t.
 export function at(full, t) {

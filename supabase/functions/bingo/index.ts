@@ -32,7 +32,7 @@ const store = {
   pushes: async (people: string[]) => ok(await db.from("pushes").select("*").in("person_id", people)),
   addPush: async (person: string, sub: { endpoint: string }) => ok(await db.from("pushes").upsert({ endpoint: sub.endpoint, person_id: person, sub }, { onConflict: "endpoint" })),
   dropPush: async (endpoint: string) => ok(await db.from("pushes").delete().eq("endpoint", endpoint)),
-  people: async () => (ok(await db.from("people").select("first,last,name_key").limit(1000)) as any[]).map((p) => ({ first: p.first, last: p.last, key: p.name_key })),
+  people: async () => (ok(await db.from("people").select("id,first,last,name_key").limit(1000)) as any[]).map((p) => ({ id: p.id, first: p.first, last: p.last, key: p.name_key })),
   addCard: async (game: string, { first, last, name, key }: Record<string, string>, squares: string[], at: string) => {
     ok(await db.from("people").upsert({ first, last, name, name_key: key }, { onConflict: "name_key", ignoreDuplicates: true }));
     const p = ok(await db.from("people").select("id").eq("name_key", key).single()) as { id: string };
@@ -59,8 +59,8 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json().catch(() => ({}));
     switch (b.action) {
-      case "games": return send({ games: await svc.games() });
-      case "join": return send(await svc.join(b.game, b.first, b.last));
+      case "games": { const [games, people] = await Promise.all([svc.games(), svc.roster()]); return send({ games, people }); }
+      case "join": return send(await svc.join(b.game, b.first, b.last, b.as));
       case "state": return send(await svc.state(b.game, b.name, !!b.full));
       case "view": return send(await svc.view(b.game, b.who));
       case "swap": return send(await svc.swap(b.game, b.name, b.square));

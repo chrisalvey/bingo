@@ -32,5 +32,7 @@ const w = await svc.overall("week"), s = await svc.overall("season"); assert.dee
 assert.equal(store.S.length, 1, "unsubscribed phone removed"); assert.ok(sent.some((m) => /Final: /.test(m.body)));
 const own = sent.map((m) => m.body); assert.equal(new Set(own).size >= own.length - 2, true);
 assert.ok(!/tester/i.test(JSON.stringify([await svc.view(id, "Sam T"), await svc.overall("week"), sent]))); await no(svc.view(id, "Sam Tester"), /find/); await no(svc.state(id, "Chris"), /Refresh/);
+{ const list = await svc.roster(), sam = list.find((p) => p.name === "Sam T"); assert.ok(!/tester/i.test(JSON.stringify(list)), "list shows short names only"); assert.equal((await svc.state(id, sam.id)).me.name, "Sam T"); await no(svc.state(id, "#nope"), /Choose your name/); await no(svc.join(id, null, null, "#nope"), /Choose your name/);
+  const j = await svc.join(id, null, null, sam.id); assert.equal(j.me.name, "Sam T"); assert.ok(!/tester/i.test(JSON.stringify(j)), "choosing a name never reveals the full one"); }
 console.log(lg, "ok | filled and missed squares refused", swapped[0], missed, "| kinds", Object.keys(kinds).join(), "| reply bytes", JSON.stringify(await svc.state(id, "Chris Tester")).length);
 console.log(" recap", JSON.stringify(r.recap)); console.log(" alerts", sent.length, own.slice(0, 8)); console.log(" overall", JSON.stringify(w.list));

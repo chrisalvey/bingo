@@ -20,7 +20,7 @@
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--turf);color:var(--chalk);font:500 17px/1.35 "Barlow Condensed","Arial Narrow",Arial,sans-serif;min-height:100dvh}
 main{max-width:540px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 12px calc(28px + env(safe-area-inset-bottom))}
-button,input{font:inherit;color:inherit}button{cursor:pointer}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 h1{font-size:44px;line-height:.95;font-weight:800;margin:14px 0 6px;text-wrap:balance}
 h2{font-size:21px;font-weight:700;margin:24px 0 8px}
@@ -29,7 +29,8 @@ p{margin:0 0 12px}.dim{color:var(--dim)}
 .btn:disabled{opacity:.55}.ghost{background:none;border:1px solid var(--line);color:var(--chalk);border-radius:10px;min-height:44px;padding:0 14px;font-weight:600}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 label{display:block;font-weight:600;margin:16px 0 6px}
-input{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper);color:var(--ink);padding:0 14px;font-size:20px;font-weight:600}
+select{appearance:none;-webkit-appearance:none;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%231d2320' stroke-width='2.4'/%3E%3C/svg%3E") no-repeat right 16px center!important}
+input,select{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper);color:var(--ink);padding:0 14px;font-size:20px;font-weight:600}
 .g{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--turf2);border:0;border-radius:12px;padding:12px 14px;margin:0 0 8px;min-height:62px}
 .g:disabled{opacity:.6;cursor:default}.g b{font-size:21px;font-weight:700;display:block;line-height:1.15}.g span{color:var(--dim);font-size:15px}
 .g .r{margin-left:auto;text-align:right;white-space:nowrap}.live{color:var(--gold)!important;font-weight:700}
@@ -87,9 +88,10 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
   <section id="home">
     <h1>Football Bingo</h1>
     <p class="dim">Pick a game, get a card, watch it fill itself. Play as many games as you like.</p>
-    <div class="two"><div><label for="first">First name</label><input id="first" maxlength="30" autocomplete="given-name" autocapitalize="words" enterkeyhint="next"></div>
+    <label for="pick">Your name</label><select id="pick"><option value="">Choose your name</option></select>
+    <div id="typed" hidden><div class="two"><div><label for="first">First name</label><input id="first" maxlength="30" autocomplete="given-name" autocapitalize="words" enterkeyhint="next"></div>
     <div><label for="last">Last name</label><input id="last" maxlength="30" autocomplete="family-name" autocapitalize="words" enterkeyhint="done"></div></div>
-    <p class="dim" style="margin:8px 0 0;font-size:16px">Other players see your first name and last initial.</p>
+    <p class="dim" style="margin:8px 0 0;font-size:16px">Other players see your first name and last initial.</p></div>
     <div id="herr" class="err" role="alert" hidden></div>
     <div class="row" style="margin-top:12px"><button class="ghost" data-overall>Overall standings</button><button class="ghost" data-rules>How to play</button><button class="ghost" data-faq>FAQ</button></div>
     <div id="games"><p class="dim" style="margin-top:20px">Loading games…</p></div>
@@ -121,7 +123,7 @@ const $ = (i) => document.getElementById(i), esc = (s) => String(s ?? "").replac
 const mem = { get(k) { try { return localStorage.getItem("fb." + k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem("fb." + k, v); } catch {} } };
 const EMOJI = ["👏", "🔥", "😂", "💀"];
 const PT = Object.fromEntries(PATTERNS.map((p) => [p.id, p]));
-let game = null, name = mem.get("name").includes(" ") ? mem.get("name") : "", defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
+let game = null, name = /^#| /.test(mem.get("name")) ? mem.get("name") : "", defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
 
 async function api(body) {
   let r; try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + KEY, apikey: KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(25000) }); }
@@ -138,8 +140,8 @@ const fail = (el, m) => { $(el).textContent = m || ""; $(el).hidden = !m; };
 
 /* ---- game list ---- */
 async function home() {
-  clearTimeout(timer); seq++; game = null; cur = null; $("home").hidden = false; $("play").hidden = true; if (!$("first").value) $("first").value = mem.get("first") || mem.get("name").split(" ")[0]; if (!$("last").value) $("last").value = mem.get("last"); document.title = "Football Bingo";
-  try { list = (await api({ action: "games" })).games; draw(); } catch (e) { $("games").innerHTML = `<div class="err" style="margin-top:20px">${esc(e.message)}</div><button class="ghost" id="retry">Try again</button>`; $("retry").onclick = home; }
+  clearTimeout(timer); seq++; game = null; cur = null; $("home").hidden = false; $("play").hidden = true; document.title = "Football Bingo";
+  try { const r = await api({ action: "games" }); list = r.games; fillNames(r.people); draw(); } catch (e) { $("games").innerHTML = `<div class="err" style="margin-top:20px">${esc(e.message)}</div><button class="ghost" id="retry">Try again</button>`; $("retry").onclick = home; }
 }
 function draw() {
   const want = location.hash.slice(1), row = (g) => `<button class="g" data-id="${esc(g.id)}" ${g.open || mine().includes(g.id) ? "" : "disabled"}><div><b>${esc(g.away.abbr)} at ${esc(g.home.abbr)}</b><span>${esc(g.note || g.league)}</span></div><div class="r">${g.state === "pre" ? `<b>${esc(clockOf(g.kickoff))}</b><span>${mine().includes(g.id) ? "You have a card" : g.open ? "Cards open" : "Opens 4 days before"}</span>` : `<b>${g.away.score}–${g.home.score}</b><span class="${g.state === "in" ? "live" : ""}">${esc(g.detail)}${mine().includes(g.id) ? " · Your card" : ""}</span>`}</div></button>`;
@@ -162,11 +164,20 @@ function isYou(w) {
     $("dlg").addEventListener("close", () => { $("dclose").hidden = false; done(ans); }, { once: true });
   });
 }
+// The name list. A phone that has played before starts on its own name.
+function fillNames(people) {
+  const was = $("pick").value, f = keyOf(name), saved = people.find((p) => p.id === name) || (f.includes(" ") && people.find((p) => f.startsWith(keyOf(p.name))));
+  $("pick").innerHTML = `<option value="">Choose your name</option>${people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}<option value="new">I'm not on the list</option>`;
+  $("pick").value = people.some((p) => p.id === was) ? was : saved ? saved.id : was === "new" ? was : ""; $("typed").hidden = $("pick").value !== "new";
+}
+$("pick").onchange = () => { fail("herr"); $("typed").hidden = $("pick").value !== "new"; if ($("pick").value === "new") $("first").focus(); };
 async function join(id) {
-  if (busy) return; fail("herr"); let n = tidy($("first").value, $("last").value);
+  if (busy) return; fail("herr"); const pick = $("pick").value;
+  if (!pick) { fail("herr", "Choose your name first."); $("pick").focus(); return; }
+  let n = pick === "new" ? tidy($("first").value, $("last").value) : { as: pick };
   if (n.error) { fail("herr", n.error); $($("first").value.trim() ? "last" : "first").focus(); return; }
   busy = true;
-  if (!known().includes(keyOf(fullName(n)))) {
+  if (!n.as && !known().includes(keyOf(fullName(n)))) {
     try {
       const w = await api({ action: "who", ...n });
       if (w.match === "none") n = w;
@@ -177,12 +188,11 @@ async function join(id) {
       }
     } catch (e) { busy = false; return fail("herr", e.message); }
   }
-  $("first").value = n.first; $("last").value = n.last;
   const b = document.querySelector(`.g[data-id="${CSS.escape(id)}"] .r`); if (b) b.innerHTML = "<b>Dealing…</b>";
-  try { const r = await api({ action: "join", game: id, first: n.first, last: n.last }); mem.set("first", n.first); mem.set("last", n.last); enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
+  try { const r = await api({ action: "join", game: id, first: n.first, last: n.last, as: n.as }); if (r.full) learn(r.full); $("pick").value = $("first").value = $("last").value = ""; enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
 }
 function enter(r) {
-  game = r.game; name = r.full || name; mem.set("name", name); learn(name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
+  game = r.game; if (r.as && r.as !== name) { if (name.startsWith("#")) mem.set("mine", ""); name = r.as; } mem.set("name", name); mem.set("game", game); mem.set("mine", [...new Set([...mine(), game])].slice(-60).join(",")); defs = r.defs; cur = null;
   history.replaceState(null, "", "#" + game); $("home").hidden = true; $("play").hidden = false; fail("perr"); scrollTo(0, 0); show(r); plan(); alertLabel();
 }
 
@@ -273,7 +283,7 @@ const key8 = (k) => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/")
 const sub = async () => { const r = canPush && (await navigator.serviceWorker.getRegistration()); return r ? r.pushManager.getSubscription() : null; };
 async function alertLabel() { const on = mem.get("alerts") === name && !!(await sub().catch(() => null)); $("alerts").textContent = on ? "Turn off alerts" : "Turn on alerts"; $("alerts").dataset.on = on ? "1" : ""; }
 $("alerts").onclick = async () => {
-  if (!canPush) return open(ios ? `<h3>Alerts on iPhone</h3><p>Apple only allows alerts for apps on your Home Screen.</p><ol style="font-size:18px;padding-left:22px"><li>Open this page in Safari and tap Share.</li><li>Tap <b>Add to Home Screen</b>.</li><li>Open Bingo from your Home Screen and enter the same name, <b>${esc(name)}</b>.</li><li>Tap <b>Turn on alerts</b> again.</li></ol>` : `<h3>Alerts aren't available</h3><p>This browser doesn't support them. Try Chrome.</p>`);
+  if (!canPush) return open(ios ? `<h3>Alerts on iPhone</h3><p>Apple only allows alerts for apps on your Home Screen.</p><ol style="font-size:18px;padding-left:22px"><li>Open this page in Safari and tap Share.</li><li>Tap <b>Add to Home Screen</b>.</li><li>Open Bingo from your Home Screen and choose your name, <b>${esc(cur.me.name)}</b>.</li><li>Tap <b>Turn on alerts</b> again.</li></ol>` : `<h3>Alerts aren't available</h3><p>This browser doesn't support them. Try Chrome.</p>`);
   const b = $("alerts"); b.disabled = true;
   try {
     if (b.dataset.on) { const s = await sub(); if (s) { await api({ action: "pushoff", endpoint: s.endpoint }); await s.unsubscribe(); } mem.set("alerts", ""); toast("Alerts are off"); }
@@ -300,11 +310,11 @@ $("board").onclick = async (e) => { const b = e.target.closest(".who"); if (!b) 
   try { const r = await api({ action: "view", game, who: n }); if ($("dlg").open) open(`<h3>${esc(n)}, ${r.me.score} pts</h3><div class="grid">${squares(r.me, r.defs, null, false)}</div>`); } catch (x) { open(`<h3>${esc(n)}</h3><p>${esc(x.message)}</p>`); } };
 const FAQ = [
   ["Getting started", [
-    ["Do I need an account or password?", "No. Enter your first and last name, pick a game, and you get a card. Use the same name every time."],
+    ["Do I need an account or password?", "No. Choose your name from the list, pick a game, and you get a card. If you're not on the list, choose \"I'm not on the list\" and add yourself."],
     ["Who can see my name?", "Other players see your first name and last initial, like Pat B. If two people would look the same, a few more letters show."],
     ["Can I play more than one game?", "Yes, as many as you like, even at the same time. You get one card per game. Tap Other games to switch."],
     ["Can I join after kickoff?", "Yes. You only get props that are still undecided, so a late card starts at zero. You can't join once the game is over or too few props are left."],
-    ["I got a new phone. Where's my card?", "Enter the same first and last name and tap Yes when it asks if that's you. Everything will be there."]]],
+    ["I got a new phone. Where's my card?", "Choose your name from the list. Everything will be there."]]],
   ["Your card", [
     ["Do I need to mark my own squares?", "No. Squares fill on their own from the live play-by-play, even when the app is closed."],
     ["Why is my card different from everyone else's?", "Every card is dealt at random. Each one gets a similar mix of likely, medium and long-shot squares."],
@@ -328,13 +338,13 @@ const FAQ = [
     ["How do the overall standings work?", "They add up your points from every game, so playing more games helps. Weeks run Tuesday through Monday. A win only counts when at least two people played."]]],
   ["Alerts", [
     ["What will I get alerts for?", "Bingos, being one square away from a diagonal or bigger (or your first line), and your final result. They cover every game you have a card for."],
-    ["How do I get alerts on an iPhone?", "Open this page in Safari, tap Share, then Add to Home Screen. Open Bingo from the new icon, enter the same name, pick your game and tap Turn on alerts."]]],
+    ["How do I get alerts on an iPhone?", "Open this page in Safari, tap Share, then Add to Home Screen. Open Bingo from the new icon, choose your name, pick your game and tap Turn on alerts."]]],
 ];
 const faq = () => open(`<h3>FAQ</h3>${FAQ.map(([t, qs]) => `<h4>${t}</h4>${qs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}`).join("")}`);
 const rules = () => { const s = new Set(), L = { line: "Row or column, each", diag: "Diagonal, each" };
   open(`<h3>How to play</h3><p>Squares fill on their own from the live play-by-play. If the chance passes, the square is missed for good.</p><table><tr><td>Each filled square</td><td>1</td></tr>${PATTERNS.filter((p) => !s.has(p.type) && s.add(p.type)).map((p) => `<tr><td>${L[p.type] || p.name}</td><td>${p.pts}</td></tr>`).join("")}<tr><td>First player to land each pattern type</td><td>+${FIRST_BONUS}</td></tr></table><p style="margin-top:12px">Patterns stack, so a full card collects every one. Most points at the end wins, and equal scores share the place. If two players land a pattern on the same play, both get the first bonus.</p>
 <h4 id="hswap">Swaps</h4><ul><li>You get <b>${SWAPS} swaps per game</b>. Use them any time until the game ends, even if you join late.</li><li>Tap any square that's still open to trade it for a random one. Filled squares stay, and missed squares can't be swapped.</li><li>The new square was about as likely as the old one before the game, and it hasn't been decided yet. You can't choose what you get or undo it.</li><li>Swaps are free. They never cost you points.</li></ul>
-<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Use the same first and last name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
+<h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Choose the same name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
 <h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you only get props that are still undecided.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
 <h4>Reading your card</h4><ul><li><b>Pink:</b> filled. <b>Gray:</b> missed.</li><li><b>Solid green outline:</b> part of a finished pattern.</li><li><b>Dashed green outline:</b> one square away from a pattern.</li><li><b>Green bar:</b> progress toward the number.</li></ul>`); };
