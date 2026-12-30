@@ -74,6 +74,7 @@ table{width:100%;border-collapse:collapse;font-size:18px}td{padding:7px 0;border
 #left{font-size:15px;padding:12px 4px;margin:-8px 0 -2px}
 .link{background:none;border:0;padding:10px 0;margin:-10px 0;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 .recap{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;margin:0 0 10px}.recap h2{margin:0 0 6px;font-size:27px;font-weight:800;line-height:1.1;overflow-wrap:anywhere}.recap p{margin:0 0 5px;font-size:18px}.recap .btn{width:100%;margin-top:8px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:14px 0 0;font-size:19px;line-height:1.2}.facts dt{color:#59605a}.facts dd{margin:0;font-weight:700;text-align:right}.facts .pbar{grid-column:1/-1;height:10px;border-radius:5px;background:#e2dfd0;overflow:hidden}.pbar i{display:block;height:100%;background:#5a9b78}.pbar.hit i{background:var(--dab2)}.pbar.dead i{background:#a5a292}
 .say{display:flex;gap:8px}.say input{height:48px;font-size:18px;min-width:0}.say .btn{flex:none}
 .chat{list-style:none;margin:0 0 10px;padding:0;max-height:260px;overflow:auto}.chat li{padding:4px 2px;overflow-wrap:anywhere}.chat b{color:var(--gold);font-weight:700}.chat time{color:var(--dim);font-size:14px;margin-left:6px}
 #feed li{flex-direction:column;gap:4px;align-items:stretch}.bingo b{color:var(--gold)}
@@ -315,9 +316,15 @@ $("alerts").onclick = async () => {
 /* ---- dialogs and buttons ---- */
 function open(html) { $("dbody").innerHTML = html; if (!$("dlg").open) $("dlg").showModal(); $("dlg").scrollTop = 0; }
 $("dclose").onclick = () => $("dlg").close(); $("dlg").onclick = (e) => { if (e.target === $("dlg")) $("dlg").close(); };
+// "4 of 15, 11 to go". A lead can shrink again, so it shows the biggest so far instead.
+function progress(d, st, v) {
+  if (d.n < 2 || cur.info.state === "pre") return "";
+  const lead = /\blead$/.test(d.t), got = Math.min(v, d.n), togo = st === "open" && !lead ? `, ${d.n - got} to go` : "";
+  return `<dt>${lead ? "Biggest so far" : "Progress"}</dt><dd>${got} of ${d.n}${togo}</dd><dd class="pbar ${st}"><i style="width:${(got / d.n) * 100}%"></i></dd>`;
+}
 $("grid").onclick = (e) => { const b = e.target.closest(".sq"); if (!b) return; const i = +b.dataset.i, id = cur.me.ids[i], [st, v] = cur.me.sq[i], d = defs[id];
   if (id === "FREE") return open("<h3>Free square</h3><p>Yours from the start.</p>");
-  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><p><b>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</b>${d.n > 1 ? `: ${v} of ${d.n}` : ""}</p><p>Happens in about ${Math.round(d.p * 100)}% of games.</p>${cur.me.swaps && st === "open" ? `<button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square (${cur.me.swaps} left)</button><p style="margin:8px 0 0">You'll get a random square that was about as likely before the game. You can't undo it.</p>` : ""}`); };
+  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><dl class="facts"><dt>Status</dt><dd>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</dd>${progress(d, st, v)}<dt>Odds before the game</dt><dd>${Math.round(d.p * 100)}%</dd></dl>${cur.me.swaps && st === "open" ? `<button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square (${cur.me.swaps} left)</button><p style="margin:8px 0 0">You'll get a random square that was about as likely before the game. You can't undo it.</p>` : ""}`); };
 $("dbody").onclick = async (e) => { const s = e.target.closest("[data-scope]"); if (s) return overall(s.dataset.scope); const b = e.target.closest("[data-do]"); if (!b) return;
   $("dbody").querySelectorAll("[data-do]").forEach((x) => (x.disabled = true));
   try { const r = await act({ action: b.dataset.do, square: b.dataset.id }); $("dlg").close(); toast(`You got: ${r.defs[r.swappedIn].t} (${r.defs[r.swappedIn].s})`); } catch (x) { open(`<h3>That didn't work</h3><p>${esc(x.message)}</p>`); poll(); } };
