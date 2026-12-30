@@ -10,7 +10,8 @@ const store = {
   insertGame: async (g: Record<string, unknown>) => ok(await db.from("games").upsert(g, { onConflict: "id", ignoreDuplicates: true })),
   saveGame: async (g: Record<string, unknown>) => ok(await db.from("games").update({ info: g.info, props: g.props, kickoff: g.kickoff, updated_at: g.updated_at, final: g.final }).eq("id", g.id)),
   claim: async (id: string, before: string, at: string) => (ok(await db.from("games").update({ claimed_at: at }).eq("id", id).lte("claimed_at", before).select("id")) as unknown[]).length > 0,
-  active: async (until: string) => ok(await db.from("games").select("*").eq("final", false).lte("kickoff", until)),
+  // Only games somebody has a card for.
+  active: async (until: string) => ok(await db.from("games").select("*,cards!inner(id)").eq("final", false).lte("kickoff", until)),
   cards: async (id: string) => (ok(await db.from("cards").select("id,squares,joined_at,people(name,name_key)").eq("game_id", id)) as any[]).map((c) => ({ id: c.id, squares: c.squares, joined_at: c.joined_at, name: c.people.name, key: c.people.name_key })),
   setCard: async (id: number, patch: Record<string, unknown>) => ok(await db.from("cards").update(patch).eq("id", id)),
   addCard: async (game: string, name: string, key: string, squares: string[], at: string) => {
@@ -33,6 +34,7 @@ Deno.serve(async (req) => {
       case "games": return send({ games: await svc.games() });
       case "join": return send(await svc.join(b.game, b.name));
       case "state": return send(await svc.state(b.game, b.name, !!b.full));
+      case "prep": return send(await svc.prep(b.game));
       case "tick": return send(await svc.tick());
       default: return send({ error: "Unknown request." }, 400);
     }

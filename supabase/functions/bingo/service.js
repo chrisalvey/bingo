@@ -3,7 +3,7 @@
 import { parse, usage, playerProps, buildProps, settle, deal, scoreCards } from "./engine.js";
 
 const LEAGUES = { nfl: "nfl", cfb: "college-football" };
-const MIN = 60e3, OPEN_AHEAD = 24 * 60 * MIN;
+const MIN = 60e3, OPEN_AHEAD = 4 * 24 * 60 * MIN;
 const iso = (t) => new Date(t).toISOString();
 export class Oops extends Error {}
 export const nameKey = (n) => n.toLowerCase();
@@ -46,7 +46,7 @@ export function makeService({ store, espn, now = () => Date.now(), rnd = Math.ra
     const [league, ev] = splitId(id);
     const sum = await espn(`${league}/summary?event=${ev}`), g = parse(sum);
     if (g.state === "post") throw new Oops("That game is already over.");
-    if (g.state === "pre" && Date.parse(g.date) - now() > OPEN_AHEAD) throw new Oops("Cards for this game open 24 hours before kickoff.");
+    if (g.state === "pre" && Date.parse(g.date) - now() > OPEN_AHEAD) throw new Oops("Cards for this game open 4 days before kickoff.");
     const skip = outs(sum), pl = [];
     await Promise.all([g.home, g.away].map(async (t) => { pl.push(...playerProps(usage(await recentGames(league, t.id, g.date), t.id, skip), t.abbr)); }));
     const props = settle(buildProps(league, g.home, g.away, pl), g);
@@ -130,10 +130,15 @@ export function makeService({ store, espn, now = () => Date.now(), rnd = Math.ra
     row = await refresh(row);
     return reply(row, await store.cards(id), nameKey(cleanName(name)), full);
   }
+  // Build a game's props ahead of time, without dealing anyone a card.
+  async function prep(id) {
+    const row = (await load(id)) || (await create(id));
+    return { game: row.id, props: row.props.length, players: new Set(row.props.filter((p) => p.who).map((p) => p.who)).size, kickoff: row.kickoff };
+  }
   async function tick() {
     const rows = await store.active(iso(now() + OPEN_AHEAD));
     const r = await Promise.allSettled(rows.map(refresh));
     return { games: rows.length, failed: r.filter((x) => x.status === "rejected").length };
   }
-  return { games, join, state, tick };
+  return { games, join, state, prep, tick };
 }
