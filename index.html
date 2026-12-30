@@ -279,8 +279,10 @@ function show(r) {
   const n = me.swaps || 0, sw = `${n} swap${n === 1 ? "" : "s"}`; $("left").hidden = !n || n === SWAPS; $("left").textContent = `${sw} left`;
   // Uses the server's clock, so a phone with the wrong time can't set this off.
   $("slow").hidden = i.state === "post" || Date.parse(r.now) < Date.parse(r.kickoff) || !(Date.parse(r.now) - Date.parse(r.updated) > 120000);
-  $("tip").hidden = n !== SWAPS;
+  const gone = me.out || [];
+  $("tip").hidden = n !== SWAPS && !gone.length;
   $("tip").innerHTML = `You have ${sw}. Tap any open square to trade it for a random one. <button class="link" data-rules="swap">How swaps work</button>`;
+  if (gone.length) $("tip").innerHTML = `Not in the stats yet: ${esc([...new Set(gone.map((x) => defs[x].d.split(" (")[0]))].join(", "))}. Tap ${gone.length === 1 ? "that square" : "one of those squares"} to swap it for free.`;
   $("recap").hidden = !r.recap; if (r.recap) $("recap").innerHTML = recapHtml(r.recap);
   const near = {};
   if (i.state !== "post") for (const p of me.pats) if (!p.done && !p.dead && p.left === 1) { const c = PT[p.id].cells.find((x) => me.sq[x][0] !== "hit"); (near[c] ||= []).push(PT[p.id]); }
@@ -364,7 +366,8 @@ function chanceNow(d, st, v) {
 }
 $("grid").onclick = (e) => { const b = e.target.closest(".sq"); if (!b) return; const i = +b.dataset.i, id = cur.me.ids[i], [st, v] = cur.me.sq[i], d = defs[id];
   if (id === "FREE") return open("<h3>Free square</h3><p>Yours from the start.</p>");
-  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><dl class="facts"><dt>Status</dt><dd>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</dd>${progress(d, st, v)}<dt>Odds before the game</dt><dd>${Math.round(d.p * 100)}%</dd>${chanceNow(d, st, v)}</dl>${cur.me.swaps && st === "open" ? `<button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square (${cur.me.swaps} left)</button><p style="margin:8px 0 0">You'll get a random square that was about as likely before the game. You can't undo it.</p>` : ""}`); };
+  const free = (cur.me.out || []).includes(id), who = d.d.split(" (")[0];
+  open(`<h3>${esc(d.t)}</h3><p>${esc(d.d)}.</p><dl class="facts"><dt>Status</dt><dd>${st === "hit" ? "Filled" : st === "dead" ? "Missed" : "Still open"}</dd>${progress(d, st, v)}<dt>Odds before the game</dt><dd>${Math.round(d.p * 100)}%</dd>${free ? "" : chanceNow(d, st, v)}</dl>${free ? `<p style="margin:14px 0 0">${esc(who)} isn't in this game's stats yet and may not be playing.</p><button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square for free</button><p style="margin:8px 0 0">It won't use up any of your swaps. You'll get a random square, and you can't undo it.</p>` : cur.me.swaps && st === "open" ? `<button class="btn" data-do="swap" data-id="${esc(id)}">Swap this square (${cur.me.swaps} left)</button><p style="margin:8px 0 0">You'll get a random square that was about as likely before the game. You can't undo it.</p>` : ""}`); };
 $("dbody").onclick = async (e) => { const s = e.target.closest("[data-scope]"); if (s) return overall(s.dataset.scope); const b = e.target.closest("[data-do]"); if (!b) return;
   $("dbody").querySelectorAll("[data-do]").forEach((x) => (x.disabled = true));
   try { const r = await act({ action: b.dataset.do, square: b.dataset.id }); $("dlg").close(); toast(`You got: ${r.defs[r.swappedIn].t} (${r.defs[r.swappedIn].s})`); } catch (x) { open(`<h3>That didn't work</h3><p>${esc(x.message)}</p>`); poll(); } };
@@ -386,7 +389,8 @@ const FAQ = [
     ["Can I trade a square I don't like?", "Yes, up to 3 times per game, any time until the game ends. Tap an open square and choose Swap. You get a random square that was about as likely before the game and still has a real chance, and you can't undo it."],
     ["When should I use a swap?", "Good times are when a square is running out of time, like a 1st half field goal with a minute left, or when a long shot is blocking a bingo. Missed squares can't be swapped, so don't wait too long."],
     ["Do late joiners get swaps?", "Yes, the same 3 as everyone else."],
-    ["Why did a square on my card change?", "If an NFL player is ruled out before kickoff, their squares are swapped for similar ones. This doesn't use up any of your swaps."],
+    ["Why did a square on my card change?", "If a player is ruled out before kickoff, their squares are swapped for similar ones. This doesn't use up any of your swaps."],
+    ["What if a player isn't playing?", "Bowl games have a lot of late changes, so some slip through. If a player on your card still isn't in the stats well into the game, you can swap that square for free. A note above your card tells you when."],
     ["My player isn't playing. What happens?", "After kickoff, those squares stay on your card and will be missed. College games may not list injuries, so it's more likely there."]]],
   ["During the game", [
     ["The play happened. Why hasn't my square filled?", "The app checks for new plays about every 20 seconds, and the live feed can run behind. Give it a minute or two. Some stats, like yards and catches, can take a little longer."],
@@ -412,7 +416,7 @@ const rules = () => { const s = new Set(), L = { line: "Row or column, each", di
 <h4 id="hswap">Swaps</h4><ul><li>You get <b>${SWAPS} swaps per game</b>. Use them any time until the game ends, even if you join late.</li><li>Tap any square that's still open to trade it for a random one. Filled squares stay, and missed squares can't be swapped.</li><li>The new square was about as likely as the old one before the game. Squares with almost no chance left are skipped, except in the last few minutes, when you get one of the best still available. You can't choose what you get or undo it.</li><li>Swaps are free. They never cost you points.</li></ul>
 <h4>Playing more than one game</h4><p>Play as many games as you like, even at the same time. You get one card per game, and each game has its own standings. <b>Overall standings</b> adds up every game for the week and the season. Tap <b>Other games</b> to switch. Choose the same name every time and your cards will be waiting. Other players only see your first name and last initial, or a few more letters if two people would look the same.</p>
 <h4>What counts</h4><ul><li><b>Any time</b> and <b>2nd half</b> squares include overtime. <b>Q4</b> squares don't.</li><li>A square with a "+" fills as soon as the number is reached.</li><li>Player squares follow the official box score, so one can be missed if the player sits out.</li><li>If a play is overturned or a stat is corrected, a filled square can open up again.</li></ul>
-<h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you get squares that are still undecided and mostly within reach.</li><li>If an NFL player is ruled out before kickoff, their squares are swapped for similar ones.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
+<h4>Joining and timing</h4><ul><li>Cards open 4 days before kickoff. Join late and you get squares that are still undecided and mostly within reach.</li><li>If a player is ruled out before kickoff, their squares are swapped for similar ones. If one turns out not to be playing once the game is on, you can swap that square for free.</li><li>Squares may fill a little before or after you see the play on TV.</li></ul>
 <h4>Reading your card</h4><ul><li><b>Pink:</b> filled. <b>Gray:</b> missed.</li><li><b>Solid green outline:</b> part of a finished pattern.</li><li><b>Dashed green outline:</b> one square away from a pattern.</li><li><b>Green bar:</b> progress toward the number.</li></ul>`); };
 /* ---- invite: a QR code to scan, or a link to send ---- */
 let qrLib; // only loaded when someone opens the invite

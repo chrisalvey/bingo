@@ -1,6 +1,6 @@
 // Game flow: list games, join, refresh from ESPN, build replies for the phone app.
 // The database (store) and the network (espn) are passed in, so this runs in tests too.
-import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, liveChance, hopeful, SWAPS, PATTERNS } from "./engine.js";
+import { parse, usage, playerProps, buildProps, settle, deal, scoreCards, liveChance, hopeful, absent, SWAPS, PATTERNS } from "./engine.js";
 import { okEndpoint } from "./push.js";
 import { keyOf, fullName, tidy, displays, closest } from "./names.js";
 
@@ -53,14 +53,17 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
   }
   const outs = (sum) => new Set((sum.injuries || []).flatMap((t) => t.injuries || []).filter((i) => /^(out|doubtful|injured reserve|suspension|suspended|physically unable)/i.test(i.status || "")).map((i) => String(i.athlete?.id || i.athlete?.displayName)));
 
+  async function build(league, g, skip) {
+    const pl = [];
+    await Promise.all([g.home, g.away].map(async (t) => { pl.push(...playerProps(usage(await recentGames(league, t.id, g.date), t.id, skip), t.abbr)); }));
+    return buildProps(league, g.home, g.away, pl);
+  }
   async function create(id) {
     const [league, ev] = splitId(id);
     const sum = await espn(`${league}/summary?event=${ev}`), g = parse(sum);
     if (g.state === "post") throw new Oops("That game is already over.");
     if (g.state === "pre" && Date.parse(g.date) - now() > OPEN_AHEAD) throw new Oops("Cards for this game open 4 days before kickoff.");
-    const skip = outs(sum), pl = [];
-    await Promise.all([g.home, g.away].map(async (t) => { pl.push(...playerProps(usage(await recentGames(league, t.id, g.date), t.id, skip), t.abbr)); }));
-    const props = settle(buildProps(league, g.home, g.away, pl), g);
+    const props = settle(await build(league, g, outs(sum)), g);
     await store.insertGame({ id, league, event_id: ev, kickoff: iso(Date.parse(g.date)), info: info(g), props, claimed_at: iso(now()), updated_at: iso(now()), final: false });
     return store.getGame(id);
   }
@@ -77,13 +80,13 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const g = parse(sum);
     // Ignore a broken or half-empty reply rather than un-filling squares.
     if (row.info.state !== "pre" && (g.state === "pre" || g.nPlays < row.info.nPlays * 0.9)) return row;
-    let props = row.props;
-    if (g.state === "pre") props = await swapOuts(row, outs(sum));
+    let props = row.props; const out = new Set([...outs(sum), ...(row.out || [])].map(String));
+    if (g.state === "pre") props = await swapOuts(row, out, g);
     props = settle(props, g);
     const overAt = g.state === "post" ? row.info.overAt || iso(now()) : null;
     // Keep checking for ten minutes after the end in case ESPN corrects something.
     const final = !!overAt && now() - Date.parse(overAt) > 10 * MIN;
-    const next = { ...row, info: { ...info(g), overAt }, props, kickoff: iso(Date.parse(g.date)), updated_at: iso(now()), final };
+    const next = { ...row, info: { ...info(g), overAt, quiet: absent(props, g, out) }, props, kickoff: iso(Date.parse(g.date)), updated_at: iso(now()), final };
     await store.saveGame(next);
     if (final) for (const c of scoreCards(await cardsOf(row.id), props)) await store.setCard(c.id, { score: c.score });
     if (next.info.state !== "pre") await alerts(next).catch((e) => console.error("alerts", e));
@@ -121,10 +124,12 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     }));
   }
   // Before kickoff, replace squares for players who have been ruled out.
-  async function swapOuts(row, out) {
+  async function swapOuts(row, out, g) {
     const gone = new Set(row.props.filter((p) => p.who && out.has(p.who)).map((p) => p.id));
     if (!gone.size) return row.props;
-    const left = row.props.filter((p) => !gone.has(p.id)), by = new Map(row.props.map((p) => [p.id, p]));
+    // The next players up get squares too, if they've done enough lately.
+    const have = new Set(row.props.map((p) => p.who).filter(Boolean)), more = await build(row.league, g, out).catch(() => []);
+    const left = [...row.props.filter((p) => !gone.has(p.id)), ...settle(more.filter((p) => p.who && !have.has(p.who)), g)], by = new Map(row.props.map((p) => [p.id, p]));
     for (const c of await cardsOf(row.id)) {
       if (!c.squares.some((s) => gone.has(s))) continue;
       const sq = [...c.squares];
@@ -140,6 +145,8 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
   const ms = (t) => (t ? Date.parse(t) : null);
 
   // Swaps are open from the moment you get a card until the game ends.
+  // Squares for someone who isn't playing are never dealt, and trading one away is free.
+  const isOut = (row, p) => !!p.who && (row.info.quiet || []).includes(p.who);
   const canSwap = (row, c) => row.info.state !== "post" && (c.swaps || 0) < SWAPS;
 
   // Everything worth talking about, newest first.
@@ -186,7 +193,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     });
     out.chat = msgs.map(({ id, key: k, body, at }) => ({ id, name: d.get(k) || "Player", body, at })); out.recap = recap(row, scored);
     if (me) {
-      out.me = { name: me.name, ids: me.squares, sq: me.squares.map((s) => { const p = by.get(s); return p ? [p.st, p.cur] : ["hit", 0]; }), score: me.score, hits: me.hits, dead: me.dead, rank: rank(me), firsts: me.firsts, swaps: canSwap(row, me) ? SWAPS - (me.swaps || 0) : 0, pats: me.pats.map(({ id, done, dead, left }) => ({ id, done, dead, left })) };
+      out.me = { name: me.name, ids: me.squares, sq: me.squares.map((s) => { const p = by.get(s); return p ? [p.st, p.cur] : ["hit", 0]; }), score: me.score, hits: me.hits, dead: me.dead, rank: rank(me), firsts: me.firsts, swaps: canSwap(row, me) ? SWAPS - (me.swaps || 0) : 0, out: row.info.state === "in" ? me.squares.filter((s) => by.get(s)?.st === "open" && isOut(row, by.get(s))) : [], pats: me.pats.map(({ id, done, dead, left }) => ({ id, done, dead, left })) };
       if (full) out.defs = Object.fromEntries(me.squares.filter((s) => by.has(s)).map((s) => { const p = by.get(s); return [s, { t: p.t, s: p.s, d: p.d, n: p.n, p: p.p, w: p.w }]; }));
     }
     return out;
@@ -200,7 +207,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     let cards = await cardsOf(id);
     if (!cards.some((c) => c.key === key)) {
       if (row.info.state === "post") throw new Oops("That game is already over.");
-      const squares = deal(row.props, rnd, row.info);
+      const squares = deal(row.props.filter((p) => !isOut(row, p)), rnd, row.info) || deal(row.props, rnd, row.info);
       if (!squares) throw new Oops("It's too late to join this one. Not enough props are still undecided.");
       await store.addCard(id, { first: who.first, last: who.last, name: fullName(who), key }, squares, iso(now()));
       cards = await cardsOf(id);
@@ -225,16 +232,16 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     await refresh((await mine(id, name)).row); // settle first, so a square that just filled or missed can't be swapped
     const { row, card, key } = await mine(id, name);
     if (row.info.state === "post") throw new Oops("The game is over, so swaps are closed.");
-    if (!canSwap(row, card)) throw new Oops("You've used all your swaps for this game.");
     const old = row.props.find((x) => x.id === sq); if (!old || !card.squares.includes(sq)) throw new Oops("That square isn't on your card any more.");
     if (old.st !== "open") throw new Oops("That square is already decided.");
+    const free = isOut(row, old); if (!free && !canSwap(row, card)) throw new Oops("You've used all your swaps for this game.");
     const on = new Set(card.squares), grp = {}; for (const p of row.props) if (on.has(p.id) && p.id !== sq) grp[p.grp] = (grp[p.grp] || 0) + 1;
-    const all = row.props.filter((p) => p.st === "open" && !on.has(p.id) && p.grp !== old.grp && (grp[p.grp] || 0) < 2), good = all.filter((p) => hopeful(p, row.info));
+    const all = row.props.filter((p) => p.st === "open" && !isOut(row, p) && !on.has(p.id) && p.grp !== old.grp && (grp[p.grp] || 0) < 2), good = all.filter((p) => hopeful(p, row.info));
     // Skip squares with almost no chance left. In the last minutes that can be all of them, so then offer the likeliest.
     const pool = good.length >= 5 ? good.sort((a, b) => Math.abs(a.p - old.p) - Math.abs(b.p - old.p)).slice(0, 25) : all.sort((a, b) => liveChance(b, row.info) - liveChance(a, row.info)).slice(0, 10);
     if (!pool.length) throw new Oops("There's nothing left to swap in.");
     const fresh = pool[Math.floor(rnd() * pool.length)].id, used = card.swaps || 0;
-    if (!(await store.swapCard(card.id, used, { squares: card.squares.map((s) => (s === sq ? fresh : s)), swaps: used + 1 }))) throw new Oops("That didn't go through. Try again.");
+    if (!(await store.swapCard(card.id, used, { squares: card.squares.map((s) => (s === sq ? fresh : s)), swaps: used + (free ? 0 : 1) }))) throw new Oops("That didn't go through. Try again.");
     return { ...(await again(row, key)), swappedIn: fresh };
   }
   async function say(id, name, raw) {
