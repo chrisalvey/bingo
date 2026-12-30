@@ -310,6 +310,9 @@ function settleOne(p, g) {
 // At the exact moment of halftime the box score is still a first-half total.
 const lateCheck = (p, g) => (g.halftime && (g.players[p.pid]?.[p.stat] || 0) >= p.n ? "hit" : "dead");
 
+// Fills on a single play or not at all. A longest run of 4 yards is no closer to a 10 yard one.
+export const oneShot = (p) => p.n === 1 || /\d\+ yd (run|catch)$/.test(p.t);
+
 // Rough chance that an open square still fills, from its pregame odds, its progress and the time left.
 // Checked against real games: a square needing twice its normal pace fills far less often than its odds say.
 export function liveChance(p, i) {
@@ -317,7 +320,7 @@ export function liveChance(p, i) {
   const [lo, hi] = WIN[p.w], end = Math.min(hi, 4), tot = (end - lo + 1) * 15, [m, s] = String(i.clock || "0:00").split(":").map(Number);
   const left = i.period < lo ? tot : i.period > 4 ? (hi > 4 ? m || 0 : 0) : Math.min(tot, (end - i.period) * 15 + (m || 0) + (s || 0) / 60);
   if (left <= 0) return 0;
-  if (p.n === 1) return 1 - (1 - p.p) ** (left / tot);
+  if (oneShot(p)) return 1 - (1 - p.p) ** (left / tot);
   const pace = (p.n - (p.cur || 0)) / p.n / (left / tot), q = Math.min(0.98, Math.max(0.02, p.p));
   return 1 / (1 + Math.exp(-(Math.log(q / (1 - q)) - 2.5 * Math.log(Math.max(0.1, pace)))));
 }

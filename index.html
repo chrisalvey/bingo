@@ -124,7 +124,7 @@ dialog .second{background:none;border:1.5px solid var(--ink)}dialog .list li{bor
 <dialog id="dlg"><div id="dbody"></div><button class="btn second" id="dclose">Close</button></dialog>
 <div id="toast" role="status"></div>
 <script type="module">
-import { PATTERNS, FIRST_BONUS, KINDS, points, SWAPS, liveChance } from "./supabase/functions/bingo/engine.js";
+import { PATTERNS, FIRST_BONUS, KINDS, points, SWAPS, liveChance, oneShot } from "./supabase/functions/bingo/engine.js";
 import { keyOf, fullName, tidy } from "./supabase/functions/bingo/names.js";
 const API = "https://jkkfrcufnwabqylkyxrf.supabase.co/functions/v1/bingo";
 const KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impra2ZyY3VmbndhYnF5bGt5eHJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg2Mjc3NzksImV4cCI6MjExNDIwMzc3OX0.HXqKVi_erEsth_eLRKFO1Lc68dzsYyUFFOk3XIvMtmw"; // public key, safe to ship
@@ -224,7 +224,7 @@ function squares(me, dfs, old, tappable = true) {
   return me.ids.map((id, i) => { const [st, v] = me.sq[i], d = dfs[id], tag = tappable ? "button" : "div";
     if (id === "FREE") return `<${tag} class="sq hit free ${won.has(i) ? "won" : ""}" data-i="${i}"><b>FREE</b></${tag}>`;
     const label = st === "hit" ? "filled" : st === "dead" ? "missed" : "still open";
-    return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}"` : ""}><b${/\S{10}/.test(d.t) ? ' class="lw"' : /\S{9}/.test(d.t) ? ' class="mw"' : ""}>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && d.n > 1 ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
+    return `<${tag} class="sq ${st} ${won.has(i) ? "won" : ""} ${need.has(i) ? "need" : ""} ${old && st === "hit" && !oldHit.has(id) ? "new" : ""}" data-i="${i}" ${tappable ? `aria-label="${esc(d.d)}, ${label}"` : ""}><b${/\S{10}/.test(d.t) ? ' class="lw"' : /\S{9}/.test(d.t) ? ' class="mw"' : ""}>${esc(d.t)}</b><small>${esc(d.s)}</small>${st === "open" && v > 0 && !oneShot(d) ? `<span class="bar" style="width:${Math.min(100, (v / d.n) * 100)}%"></span>` : ""}</${tag}>`; }).join("");
 }
 // Trash talk and Just happened: newest first, short until you ask for more, and each can be folded away.
 const SHORT = { chat: 5, feed: 4 }, more = { chat: false, feed: false };
@@ -362,6 +362,7 @@ $("dclose").onclick = () => $("dlg").close(); $("dlg").onclick = (e) => { if (e.
 // "4 of 15, 11 to go". A lead can shrink again, so it shows the biggest so far instead.
 function progress(d, st, v) {
   if (d.n < 2 || cur.info.state === "pre") return "";
+  if (oneShot(d)) return v > 0 ? `<dt>Longest so far</dt><dd>${v} yard${v === 1 ? "" : "s"}</dd>` : "";
   const lead = /\blead$/.test(d.t), got = Math.min(v, d.n), togo = st === "open" && !lead ? `, ${d.n - got} to go` : "";
   return `<dt>${lead ? "Biggest so far" : "Progress"}</dt><dd>${got} of ${d.n}${togo}</dd><dd class="pbar ${st}"><i style="width:${(got / d.n) * 100}%"></i></dd>`;
 }
