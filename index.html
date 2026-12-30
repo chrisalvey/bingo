@@ -195,7 +195,7 @@ async function join(id) {
       }
     } catch (e) { busy = false; return fail("herr", e.message); }
   }
-  const b = document.querySelector(`.g[data-id="${CSS.escape(id)}"] .r`); if (b) b.innerHTML = "<b>Dealing…</b>";
+  const b = document.querySelector(`.g[data-id="${CSS.escape(id)}"] .r`); if (b) b.innerHTML = `<b>${mine().includes(id) ? "Opening your card…" : "Getting your card…"}</b>`;
   try { const r = await api({ action: "join", game: id, first: n.first, last: n.last, as: n.as }); if (r.full) learn(r.full); $("pick").value = $("first").value = $("last").value = ""; enter(r); } catch (e) { fail("herr", e.message); draw(); } finally { busy = false; }
 }
 function enter(r) {
