@@ -15,7 +15,7 @@ const myKey = (n) => { const k = keyOf(n); if (!k) throw new Oops("Enter your fi
 const splitId = (id) => { const m = /^(nfl|cfb)-(\d{4,12})$/.exec(String(id || "")); if (!m) throw new Oops("That game link doesn't look right."); return [LEAGUES[m[1]], m[2]]; };
 
 export function makeService({ store, espn, push = null, now = () => Date.now(), rnd = Math.random }) {
-  let list = null;
+  let list = null, nextUp = null;
   // Phones identify a player by "#id" from the name list. Older pages still send the full name.
   const byId = async (tag) => { const p = (await store.people()).find((x) => "#" + x.id === tag); if (!p) throw new Oops("That name isn't on the list any more. Choose your name again."); return p; };
   const whoIs = async (n) => (String(n || "").startsWith("#") ? (await byId(n)).key : myKey(n));
@@ -28,20 +28,41 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
   const shown = async () => displays(await store.people());
   const cardsOf = async (id) => { const [c, d] = await Promise.all([store.cards(id), shown()]); return c.map((x) => ({ ...x, name: d.get(x.key) || "Player" })); };
 
+  // ESPN's main NFL list is this week only. Add next week and the playoffs, which change slowly.
+  async function laterNfl(d) {
+    if (nextUp && now() - nextUp.t < 10 * MIN) return nextUp.v;
+    const yr = d?.season?.year, type = d?.season?.type, wk = d?.week?.number; if (!yr || !wk || type < 2) return nextUp?.v || [];
+    const want = [...(type === 2 && wk < 18 ? [[2, wk + 1]] : []), ...[1, 2, 3, 4, 5].map((n) => [3, n])];
+    const got = await Promise.allSettled(want.map(([t, n]) => espn(`nfl/scoreboard?seasontype=${t}&week=${n}&dates=${yr}`)));
+    if (got.every((r) => r.status === "rejected")) return nextUp?.v || [];
+    // A week that didn't load keeps what we had.
+    const v = got.flatMap((r, i) => { const key = want[i].join(); return r.status === "fulfilled" ? (r.value?.events || []).map((e) => ({ ...e, key })) : (nextUp?.v || []).filter((e) => e.key === key); });
+    nextUp = { t: now(), v }; return v;
+  }
+  // Playoff rounds still waiting for teams.
+  const ROUNDS = { 1: "Wild Card round", 2: "Divisional round", 3: "Conference championships" };
+  const later = () => list?.later || [];
+  const noTeam = (t) => !t.abbr || /^(TBD|AFC|NFC)$/.test(t.abbr);
+
   async function games() {
     if (list && now() - list.t < MIN) return list.v;
     const got = await Promise.allSettled([espn("nfl/scoreboard"), espn("college-football/scoreboard?groups=80&limit=200")]);
     if (got.every((g) => g.status === "rejected")) { if (list) return list.v; throw new Oops("Can't reach the scores feed. Try again in a minute."); }
-    const v = [];
-    got.forEach((r, i) => { for (const e of r.value?.events || []) {
+    const v = [], wait = new Map(), had = new Set(), more = await laterNfl(got[0].value).catch(() => []);
+    [...got.map((r, i) => [r.value?.events || [], i]), [more, 0]].forEach(([events, i]) => { for (const e of events) {
+      if (had.has(i + e.id)) continue; had.add(i + e.id);
       const c = e.competitions[0], st = e.status.type, side = (h) => { const t = c.competitors.find((x) => x.homeAway === h); return { abbr: t.team.abbreviation, name: t.team.shortDisplayName || t.team.displayName, logo: t.team.logo || null, score: +t.score || 0 }; };
-      const k = Date.parse(e.date), h = side("home"), a = side("away");
-      if (h.abbr === "TBD" || a.abbr === "TBD") continue;
-      if (st.state === "post" ? now() - k > 12 * 60 * MIN : k - now() > 8 * 24 * 60 * MIN) continue;
-      v.push({ id: (i ? "cfb-" : "nfl-") + e.id, league: i ? "College" : "NFL", state: st.state, detail: st.shortDetail, kickoff: iso(k), home: h, away: a, note: c.notes?.[0]?.headline || "", open: st.state === "in" || (st.state === "pre" && k - now() < OPEN_AHEAD) });
+      // With no kickoff time yet, ESPN gives midnight Eastern. Use noon so it lands on the right day everywhere.
+      const tbd = st.state === "pre" && c.timeValid === false, k = Date.parse(e.date) + (tbd ? 12 * 60 * MIN : 0), h = side("home"), a = side("away");
+      if (noTeam(h) || noTeam(a)) {
+        if (!i && e.season?.type === 3 && st.state === "pre") { const n = ROUNDS[e.week?.number] || c.notes?.[0]?.headline || "Playoffs", w = wait.get(n) || { name: n, n: 0, from: iso(k), to: iso(k) }; w.n++; if (iso(k) < w.from) w.from = iso(k); if (iso(k) > w.to) w.to = iso(k); wait.set(n, w); }
+        continue;
+      }
+      if (st.state === "post" ? now() - k > 12 * 60 * MIN : i && k - now() > 8 * 24 * 60 * MIN) continue;
+      v.push({ id: (i ? "cfb-" : "nfl-") + e.id, league: i ? "College" : "NFL", state: st.state, detail: st.shortDetail, kickoff: iso(k), home: h, away: a, note: tbd && /^flex/i.test(c.notes?.[0]?.headline || "") ? "" : c.notes?.[0]?.headline || "", ...(tbd ? { tbd: (/\d+\/\d+ or \d+\/\d+/.exec(c.notes?.[0]?.headline || "") || [""])[0], round: !i && e.season?.type === 2 ? `Week ${e.week?.number}` : "" } : {}), open: st.state === "in" || (st.state === "pre" && !tbd && k - now() < OPEN_AHEAD) });
     } });
     v.sort((a, b) => a.kickoff.localeCompare(b.kickoff));
-    list = { t: now(), v }; return v;
+    list = { t: now(), v, later: [...wait.values()].sort((a, b) => a.from.localeCompare(b.from)) }; return v;
   }
 
   async function recentGames(league, teamId, before) {
@@ -62,6 +83,7 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const [league, ev] = splitId(id);
     const sum = await espn(`${league}/summary?event=${ev}`), g = parse(sum);
     if (g.state === "post") throw new Oops("That game is already over.");
+    if (g.state === "pre" && sum.header?.timeValid === false) throw new Oops("Cards open once this game has a kickoff time.");
     if (g.state === "pre" && Date.parse(g.date) - now() > OPEN_AHEAD) throw new Oops("Cards for this game open 4 days before kickoff.");
     const props = settle(await build(league, g, outs(sum)), g);
     await store.insertGame({ id, league, event_id: ev, kickoff: iso(Date.parse(g.date)), info: info(g), props, claimed_at: iso(now()), updated_at: iso(now()), final: false });
@@ -305,5 +327,5 @@ export function makeService({ store, espn, push = null, now = () => Date.now(), 
     const r = await Promise.allSettled(rows.map(refresh));
     return { games: rows.length, failed: r.filter((x) => x.status === "rejected").length };
   }
-  return { games, roster, join, view, state, prep, tick, swap, say, react, overall, who, pushOn, pushOff, pushKey };
+  return { games, later, roster, join, view, state, prep, tick, swap, say, react, overall, who, pushOn, pushOff, pushKey };
 }

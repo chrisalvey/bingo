@@ -33,6 +33,7 @@ select{appearance:none;-webkit-appearance:none;background:var(--paper) url("data
 input,select{width:100%;height:50px;border-radius:10px;border:0;background:var(--paper);color:var(--ink);padding:0 14px;font-size:20px;font-weight:600}
 .g{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--turf2);border:0;border-radius:12px;padding:12px 14px;margin:0 0 8px;min-height:62px}
 .g:disabled{opacity:.6;cursor:default}.g b{font-size:21px;font-weight:700;display:block;line-height:1.15}.g span{color:var(--dim);font-size:15px}
+.g.off{opacity:.75}.soon{margin:0 0 8px}.soon summary{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline;justify-content:space-between;background:var(--turf2);border-radius:12px;padding:14px;margin:0 0 8px;cursor:pointer;min-height:48px}.soon summary b{font-size:21px;font-weight:700}.soon summary span{color:var(--dim);font-size:15px}.soon summary span::after{content:" ▾"}.soon[open] summary span::after{content:" ▴"}
 .g .r{margin-left:auto;text-align:right;white-space:nowrap}.live{color:var(--gold)!important;font-weight:700}
 .err{background:#5b1f2c;border-radius:10px;padding:10px 14px;margin:12px 0}
 /* scoreboard */
@@ -132,7 +133,7 @@ const $ = (i) => document.getElementById(i), esc = (s) => String(s ?? "").replac
 const mem = { get(k) { try { return localStorage.getItem("fb." + k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem("fb." + k, v); } catch {} } };
 const EMOJI = ["👏", "🔥", "😂", "💀"];
 const PT = Object.fromEntries(PATTERNS.map((p) => [p.id, p]));
-let game = null, name = /^#| /.test(mem.get("name")) ? mem.get("name") : "", defs = {}, cur = null, timer = 0, seq = 0, list = [], busy = false;
+let game = null, name = /^#| /.test(mem.get("name")) ? mem.get("name") : "", defs = {}, cur = null, timer = 0, seq = 0, list = [], later = [], busy = false;
 
 async function api(body) {
   let r; try { r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + KEY, apikey: KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(25000) }); }
@@ -150,15 +151,25 @@ const fail = (el, m) => { $(el).textContent = m || ""; $(el).hidden = !m; };
 /* ---- game list ---- */
 async function home() {
   clearTimeout(timer); clearTimeout(ct); ct = 0; calls = []; seq++; game = null; cur = null; $("home").hidden = false; $("play").hidden = true; document.title = "Football Bingo";
-  try { const r = await api({ action: "games" }); list = r.games; fillNames(r.people); draw(); } catch (e) { $("games").innerHTML = `<div class="err" style="margin-top:20px">${esc(e.message)}</div><button class="ghost" id="retry">Try again</button>`; $("retry").onclick = home; }
+  try { const r = await api({ action: "games" }); list = r.games; later = r.later || []; fillNames(r.people); draw(); } catch (e) { $("games").innerHTML = `<div class="err" style="margin-top:20px">${esc(e.message)}</div><button class="ghost" id="retry">Try again</button>`; $("retry").onclick = home; }
+}
+const dayShort = (k) => new Date(k).toLocaleDateString("en-US", { timeZone: TZ, month: "numeric", day: "numeric" });
+// Further out: games without a kickoff time, folded, then playoff rounds without teams.
+let laterOpen = false;
+function soon(a, row) {
+  const many = (n) => `${n} game${n === 1 ? "" : "s"}`, by = [...new Set(a.map((g) => g.round || g.note || "Playoffs"))];
+  const h = by.map((t) => { const gs = a.filter((g) => (g.round || g.note || "Playoffs") === t); return `<details class="soon" ${laterOpen ? "open" : ""}><summary><b>${esc(t)}</b><span>${many(gs.length)}, times not set yet</span></summary>${gs.map(row).join("")}</details>`; }).join("")
+    + later.map((w) => `<div class="g off"><div><b>${esc(w.name)}</b><span>${many(w.n)}, teams not set yet</span></div><div class="r"><b>${esc([...new Set([w.from, w.to].map(dayShort))].join(" to "))}</b></div></div>`).join("");
+  return h ? `<h2>Coming up</h2>${h}<p class="dim">Cards open 4 days before kickoff, once the teams and time are set.</p>` : "";
 }
 function draw() {
-  const want = location.hash.slice(1), row = (g) => `<button class="g" data-id="${esc(g.id)}" ${g.open || mine().includes(g.id) ? "" : "disabled"}><div><b>${esc(g.away.abbr)} at ${esc(g.home.abbr)}</b><span>${esc(g.note || g.league)}</span></div><div class="r">${g.state === "pre" ? `<b>${esc(clockOf(g.kickoff))}</b><span>${mine().includes(g.id) ? "You have a card" : g.open ? "Cards open" : "Opens 4 days before"}</span>` : `<b>${g.away.score}–${g.home.score}</b><span class="${g.state === "in" ? "live" : ""}">${esc(g.detail)}${mine().includes(g.id) ? " · Your card" : ""}</span>`}</div></button>`;
+  const want = location.hash.slice(1), row = (g) => `<button class="g" data-id="${esc(g.id)}" ${g.open || mine().includes(g.id) ? "" : "disabled"}><div><b>${esc(g.away.abbr)} at ${esc(g.home.abbr)}</b><span>${esc(g.note || g.league)}</span></div><div class="r">${g.state === "pre" ? `<b>${esc("tbd" in g ? g.tbd || dayShort(g.kickoff) : clockOf(g.kickoff))}</b><span>${mine().includes(g.id) ? "You have a card" : g.open ? "Cards open" : "tbd" in g ? "Time not set" : "Opens 4 days before"}</span>` : `<b>${g.away.score}–${g.home.score}</b><span class="${g.state === "in" ? "live" : ""}">${esc(g.detail)}${mine().includes(g.id) ? " · Your card" : ""}</span>`}</div></button>`;
   const sec = (t, a) => (a.length ? `<h2>${t}</h2>${a.map(row).join("")}` : "");
   const inv = list.filter((g) => g.id === want && g.open), rest = list.filter((g) => !inv.includes(g));
-  const pre = rest.filter((g) => g.state === "pre"), days = [...new Set(pre.map((g) => dayOf(g.kickoff)))];
-  $("games").innerHTML = sec("You're invited", inv) + sec("Live now", rest.filter((g) => g.state === "in")) + days.map((d) => sec(d === dayOf(Date.now()) ? "Today" : d, pre.filter((g) => dayOf(g.kickoff) === d))).join("") + sec("Finished", rest.filter((g) => g.state === "post")) || `<p class="dim" style="margin-top:20px">No games in the next week.</p>`;
+  const noTime = rest.filter((g) => "tbd" in g), pre = rest.filter((g) => g.state === "pre" && !("tbd" in g)), days = [...new Set(pre.map((g) => dayOf(g.kickoff)))];
+  $("games").innerHTML = sec("You're invited", inv) + sec("Live now", rest.filter((g) => g.state === "in")) + days.map((d) => sec(d === dayOf(Date.now()) ? "Today" : d, pre.filter((g) => dayOf(g.kickoff) === d))).join("") + soon(noTime, row) + sec("Finished", rest.filter((g) => g.state === "post")) || `<p class="dim" style="margin-top:20px">No games coming up.</p>`;
 }
+$("games").addEventListener("toggle", (e) => { laterOpen = e.target.open; }, true);
 $("games").onclick = (e) => { const b = e.target.closest(".g"); if (b) join(b.dataset.id); };
 $("first").onkeydown = (e) => { if (e.key === "Enter") $("last").focus(); }; $("last").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
 // Names this phone has already used or confirmed, so we only ask once.

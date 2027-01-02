@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json().catch(() => ({}));
     switch (b.action) {
-      case "games": { const [games, people] = await Promise.all([svc.games(), svc.roster()]); return send({ games, people }); }
+      case "games": { const [games, people] = await Promise.all([svc.games(), svc.roster()]); return send({ games, people, later: svc.later() }); }
       case "join": return send(await svc.join(b.game, b.first, b.last, b.as));
       case "state": return send(await svc.state(b.game, b.name, !!b.full));
       case "view": return send(await svc.view(b.game, b.who));
